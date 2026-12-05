@@ -20,7 +20,7 @@ writes to the table, so the picture's numbers never move.
 IntoTheGlow_02, 1.67 s in, at 640×360 and Pixel Size 2. The Adaptive panel is at Adapt 0, because
 the clip strobes and at the default 0.3 s the palette would still be following the flash.*
 
-> **Before you rely on this:** it's at **v0.1.0**, the first release, and very early days. Its
+> **Before you rely on this:** it's at **v0.1.1**, and very early days. Its
 > behaviour is measured rather than asserted, by a harness (`rmtest`) that drives the plugin's own
 > class in a headless GL context on one Apple Silicon Mac (macOS 26), at 1280×720 and 320×180 and
 > again on Apple's software renderer. Every pixel on screen is one of the table's colours. With no
@@ -28,14 +28,15 @@ the clip strobes and at the default 0.3 s the palette would still be following t
 > colour maths: none wrong out of 918 827 (2 773 near-ties, where the input's own rounding could
 > tip the choice, are counted rather than judged). A palette swap keeps every one of 921 600
 > cells' numbers, colour cycling rotates the table while the numbers stay still, and every dither
-> holds still on a still clip, bit for bit. Eleven models that are wrong on purpose and 35
+> holds still on a still clip, bit for bit. Drawing a frame three times, as Resolume does, gives
+> the same picture as drawing it once. Twelve models that are wrong on purpose and 37
 > one-character changes to the shipped code are all caught, and all 21 controls measurably change
 > the picture.
-> It's **never been loaded into Resolume on macOS**. The one host it has run in on a Mac is the
-> fleet's own test host, `oxbow`, for 120 frames, so on a Mac nobody has seen its controls in
-> Arena's inspector, watched Cycle Sync follow Arena's transport, or seen what Resolume's own
-> clips do to the frame rate at 4K.
-> On **Windows** it has been in Resolume. The release build loads, registers as `SW Ramdac`
+> On **macOS**, Resolume Arena 7.29 has loaded v0.1.1 and been driven through its REST API: it
+> listed and recalled each of the six presets in its menu exactly, and drew each one as a still
+> on a test picture. That's all. Nobody has watched it moving in Arena's window, watched Cycle
+> Sync follow Arena's transport, or seen what Resolume's own clips do to the frame rate at 4K.
+> On **Windows**, v0.1.1: WINDOWS_PENDING. v0.1.0's release build loads, registers as `SW Ramdac`
 > (`RM01`, an effect) and renders in Resolume Arena 7.27.1 on software rendering (no GPU), twice,
 > with all its controls as declared and Arena's log clean, and 15 of them measurably changed
 > Arena's picture of a still. The other six can't show on a still, opaque picture, or weren't
@@ -159,6 +160,12 @@ over Adapt seconds. That keeps the palette from twitching on noise. At 0 it jump
 each frame's choice, which is what a strobing clip needs: at 0.3 s a flash shorter than that is
 over before the palette gets there.
 
+From v0.1.1 Adaptive works each frame out once. Resolume draws a frame more than once (for the
+preview, the output and thumbnails), and each extra draw used to refine the palette again, so
+the preview and the output could show different palettes and the palette settled faster than
+Adapt said. And once the palette has settled on a still image, it stops recomputing it, which
+saves about 1.2 ms of CPU per layer per frame and changes nothing on screen.
+
 **Custom** is a text box. Type up to sixteen colours as `#RRGGBB`, `RRGGBB`, `0xRRGGBB` or the
 Amiga's `$RGB` or `#RGB`, separated by spaces, commas or semicolons:
 
@@ -253,7 +260,10 @@ index changes between these frames. Rendered by `rmtest`.*
 
 **Look after your audience.** Cycling a range that covers a large flat area of the picture
 flashes that whole area at the cycle rate. Keep large areas out of the range (a dark background is
-usually entry 0 or 1 in Lightness order), keep the rate down, or use Smooth.
+usually entry 0 or 1 in Lightness order), keep the rate down, or use Smooth. A high Cycle Rate
+with Step on a high-contrast palette can flicker. The two bundled cycling presets are gentle:
+**Fire Cycle** steps 4 times a second (its 8 colours wrap every 2 s), and **Beat Cycle** one step
+a beat with a smooth blend.
 
 ---
 
@@ -294,6 +304,31 @@ after it.
 
 ---
 
+## Presets in Resolume's own menu
+
+From v0.1.1 Resolume's own preset menu, the dropdown at the top of the effect's panel, has six.
+Ramdac has no Preset control of its own, so these are only in Resolume's menu.
+
+- **C64 Demo**: the Commodore 64 in its Native order, Bayer 4, Pixel Size 3.
+- **Game Boy**: the four greens, Bayer 2 at 0.8, Pixel Size 4.
+- **Teletext**: the eight colours, no dither, Pixel Size 8.
+- **VGA Adaptive**: sixteen colours chosen from the clip at Adapt 0.3 s, through VGA's 18-bit
+  DAC, with Dot Diffusion at Pixel Size 2.
+- **Fire Cycle**: PICO-8 through the Amiga's 12-bit DAC with Blue Noise, its lighter half
+  (entries 8 to 15) cycling Forward at 4 steps a second, Step.
+- **Beat Cycle**: PICO-8 with Bayer 8, all sixteen cycling Ping-Pong one step a beat, Smooth.
+
+There's nothing to install. The first time Arena or Avenue loads Ramdac, it writes them into
+`Documents/Resolume Arena/Presets/Video Effects/SW Ramdac/` (Avenue's own folder in Avenue)
+before Resolume reads that folder, so they're there on the first launch. They leave **Mix**,
+**Freeze**, **Swap**, **Swap To**, **Swap Style**, **Alpha** and Arena's own Opacity alone. So
+if Swap is above 0 when you pick a preset, the Swap To palette masks the preset's: bring Swap
+back to 0 to see it. Ramdac only replaces a preset it wrote and you haven't changed: edit one
+and yours stays, delete one and it stays gone. Delete the whole folder to get them all back.
+Set `STOATWORKS_ARENA_PRESETS=off` to stop it writing anything.
+
+---
+
 ## Time and tempo
 
 This is what the code does and what the harness checks; Arena has only been seen running it as far
@@ -314,27 +349,32 @@ position: nothing lines the first step up with the downbeat.
 
 Adapt's easing also runs on the host's time, so it's the same speed at any frame rate.
 
+Resolume draws each frame more than once, for the preview, the output and thumbnails. From
+v0.1.1 a draw at the same host time as the last one moves nothing: no cycle step, no Adapt
+easing, and the same picture in every view.
+
 ---
 
 ## Performance
 
-Measured by the offline harness on an Apple Silicon Mac: GPU time by `GL_TIME_ELAPSED`, median of
+Measured for v0.1.1 by the offline harness on an Apple Silicon Mac: GPU time by `GL_TIME_ELAPSED`, median of
 60 frames after a warm-up, at Pixel Size 2, on a GPU shared with other work, so the small numbers
 wobble from run to run. In milliseconds:
 
 | | 720p | 1080p | 4K |
 | --- | --- | --- | --- |
-| Dither None | 0.26 | 0.42 | 1.52 |
-| Bayer 4 (the default) | 0.95 | 1.32 | 2.37 |
-| Bayer 8 | 1.34 | 1.60 | 5.41 |
-| Blue Noise | 0.72 | 1.42 | 5.35 |
-| Dot Diffusion | 3.34 | 3.65 | 4.19 |
-| Adaptive 16, Bayer 4 | 2.98 | 3.12 | 6.09 |
+| Dither None | 0.29 | 0.52 | 1.69 |
+| Bayer 4 (the default) | 0.60 | 1.01 | 2.65 |
+| Bayer 8 | 1.09 | 1.99 | 4.76 |
+| Blue Noise | 0.83 | 1.84 | 4.77 |
+| Dot Diffusion | 2.80 | 3.41 | 4.13 |
+| Adaptive 16, Bayer 4 | 2.46 | 3.65 | 5.14 |
 
 Dot Diffusion is 128 small passes a frame, so it costs about the same at every size. Adaptive
 also reads a small summary of the frame back from the GPU and runs k-means on the CPU, about
-0.3 ms more, and that read waits for the GPU. These are macOS figures from the harness; nothing
-was timed inside Resolume.
+0.3 ms more, and that read waits for the GPU. From v0.1.1, once the palette has settled on a
+still image, the k-means is skipped and only the read is left. These are macOS figures from the
+harness; nothing was timed inside Resolume.
 
 ---
 
@@ -349,13 +389,27 @@ Windows  %LOCALAPPDATA%\ramdac\logs\ramdac.YYYY-MM-DD.log
 ```
 
 It records the build, the GL vendor, renderer and version at load, which shader failed if one did,
-what unit the host's clock arrives in, and any Custom colours it couldn't read.
+what unit the host's clock arrives in, and any Custom colours it couldn't read. Inside Resolume
+it also notes the bundled presets being written. From v0.1.1 the folder is made without a shell,
+so it works when your home folder's path has a quote in it.
+
+**Something else draws wrongly when Ramdac is in the composition.** From v0.1.1 Ramdac leaves
+Resolume's shader program and textures as it found them, on every frame, when it loads and when
+it's removed. If another effect still misbehaves only alongside it, that's a bug worth reporting,
+with both effects named.
 
 **Everything is one or two colours.** The clip is mostly one shade and the palette has only one
 colour near it: try another palette, a dither, or Adaptive.
 
 **Adaptive lags behind the clip.** It's meant to, by Adapt seconds. Turn Adapt down, to 0 for a
 strobing clip.
+
+**The preview and the output show different Adaptive palettes.** From v0.1.1 they shouldn't:
+each frame is worked out once and every view shows the same. If you still see it, it's a bug
+worth reporting, with the host and version.
+
+**A preset doesn't look like its name.** Swap is above 0, so the Swap To palette is showing over
+the preset's. Presets leave Swap alone; bring it back to 0.
 
 **Dot Diffusion looks lighter than the clip** on a two-colour palette over dark greys. It does: see
 [Known limits](#known-limits). On real palettes and real clips it's within a couple of per cent.
@@ -370,8 +424,9 @@ Swap only changes the colours the indices look up.
 
 ## Known limits
 
-- **Never loaded into Resolume on macOS.** How the 21 controls in five groups read in Arena's
-  inspector on a Mac is untested, and so is how Cycle Sync follows Arena's transport.
+- **Only driven through Arena's REST API on macOS.** Arena 7.29 recalled the presets and drew
+  stills; how the 21 controls in five groups read in Arena's inspector on a Mac is unchecked,
+  and so is how Cycle Sync follows Arena's transport.
 - **The inspector shows slider positions**, not seconds or steps. Adapt and Cycle Rate are on a
   square law: the middle of Adapt is 1 s and the middle of Cycle Rate is 15 steps a second.
 - **One cycle range.** Deluxe Paint allowed several at once; Ramdac has one.
@@ -383,7 +438,8 @@ Swap only changes the colours the indices look up.
 - **Adaptive waits for the GPU** each frame to read its summary of the picture back.
 - **sRGB in, sRGB out.** The plugin takes what Resolume hands it as sRGB-encoded.
 - **Bars are four beats.** Cycle Sync's *Bar* is four beats, whatever the music is doing.
-- **No presets** (Resolume saves parameter presets itself) and no OpenFX version. There is a
+- **No Preset control**: the six presets are in Resolume's own menu (above), and Resolume saves
+  your own there too. No OpenFX version. There is a
   [browser demo](https://ramdac-demo.stoatworks-labs.com/) to try it before installing: the
   plugin's own shaders and tables with every control, but a browser, not Resolume, so Cycle
   Sync's Beat and Bar count a steady 120 BPM, and it says what it leaves out.

@@ -3,6 +3,11 @@
 The why. `CLAUDE.md` has the commands; `README.md` the claims and the numbers;
 `~/Projects/resolume/specs/SPEC-ramdac.md` the spec it was built to.
 
+Released at **v0.1.0** on 2026-11-02. **v0.1.1** adds Arena-native presets (six, see
+*Arena-native presets*) and the fixes under "Resolume's habits, found for v0.1.1" in the
+traps. On macOS Resolume has only driven it through its REST API (the presets).
+v0.1.1 on Windows: WINDOWS_PENDING.
+
 ## The idea
 
 Asked for on 2026-11-02, relayed from Allan's session: an effect that forces a clip or a
@@ -147,7 +152,21 @@ The passes (`Shaders.h`):
   the default Adapt. That was the one-pole, not the sampling: the clip strobes. Its white
   panels are on from about 1.45 s to 1.75 s, and the figure's frame is 0.2 s into the
   flash. At Adapt 0 the palette has #FBFDFE. The figure shows Adapt 0 and says so.
-- **The read-back is synchronous**, as nesolume's and receipt's are.
+- **Once an instant (v0.1.1).** The k-means warm-starts from its last answer, so every
+  extra draw of the same frame refined it again: Resolume's preview and output showed
+  different palettes (`--repeat`: 14 of 30 sampled frames on v0.1.0's code, up to 13 796
+  values apart between the draws of one instant) and it settled faster than Adapt said.
+  `runAdaptive` now runs on the first draw of an instant only (`adaptiveThisTime`, reset
+  by `isRepeatDraw`).
+- **Idle on a still (v0.1.1).** `Adaptive::Update` returns at once when the samples
+  (memcmp of the read-back), Colours and DAC equal the last frame's and that frame was a
+  fixed point: the target unmoved and the shown palette on it. Every step is a function of
+  those, so the frame would be the last one to the bit. Update 1.22 ms → 0.002 ms on a
+  still clip. `--idle` compares against `SetAdaptiveNoSkipForTest` (every frame computed).
+  `Reset` keeps `noSkip` as it keeps `cold`.
+- **The read-back is synchronous**, as nesolume's and receipt's are: a `glReadPixels`
+  every frame Adaptive computes (still paid on an idle frame, which needs the samples to
+  know it is idle).
 
 ## The traps actually hit
 
@@ -189,9 +208,55 @@ Ordered by how much they would have cost.
 - **`near` and `far` are MSVC macros**, and `verify.sh` greps for them. BSD sed has no
   `\b`, so renames went through perl.
 
+### Resolume's habits, found for v0.1.1
+
+Each has a check; `--repeat`, `--state` and `--construct` fail on v0.1.0's code.
+
+- **Resolume draws each instant several times** at one SetTime (preview, output,
+  thumbnails). **The fleet's repeat guard is `isRepeatDraw()` in `Ramdac.cpp`**: a draw
+  whose host time moved by less than `kRepeatSeconds` (0.0005 s, and not backwards) is a
+  repeat, for up to `kMaxRepeats` (8) in a row; more is a stopped clock and every draw
+  counts again. Before the unit is voted the window is in raw units, which in
+  milliseconds is 0.5 µs: an exact repeat only. A repeat moves neither the clock, the
+  cycle nor the adaptive palette (above). `--repeat` draws three reels once and three
+  times an instant; its negative is `SetCountRepeatsForTest`.
+- **`--repeat N` against `--repeat`.** A bare `--repeat` is the check; a number after it
+  is the option that draws every frame N times. The parser takes the next argument as N
+  only if it is all digits: a plain integer parse would swallow `--size` in
+  `--repeat --size 320x180`.
+- **The host's GL state.** `ScopedGLState` now also saves and restores the program, the
+  draw and read framebuffers, the textures on units 0 and 1 (every ffglex scoped binding
+  and `unbindTextureUnits` leaves 0 there) and the host's active unit's texture, and sets
+  unit 0 active for the passes. InitGL (the quad leaves the vertex array and array buffer
+  at 0; the mask's upload leaves unit 0's texture at 0) and DeInitGL hold one too.
+  `--state` on v0.1.0's code: 27 items wrong over eight frames, InitGL 3.
+- **The log folder took a shell.** `Diag` made it with `mkdir -p` through `std::system`:
+  4.5 ms at the first log line, and a quote in the path ended the shell's quoting, so no
+  folder and no log. It is mkdir(2) one component at a time now. `--construct` (no GL)
+  times the process's first constructor (bound 2 ms; 28 µs, and v0.1.0's was already
+  54 µs: the shell ran at InitGL's first line, not in the constructor) and then opens the
+  log through `"O'Brien's logs/a b"`. **The constructor does touch the disk inside
+  Resolume**: `installBundled` writes the presets there, once per process, and its logger
+  (`presetLog`) calls `diag::init` itself so the line isn't lost. Outside Arena or Avenue
+  it does nothing, which is what `--construct` sees.
+- **A control called Opacity** would collide with Arena's own on an effect. `--names`
+  rejects one.
+- **`--millis`** is the host's clock as Resolume sends it: milliseconds from 499,217,238,
+  three draws an instant, paced at 60 a second. The unit must settle on milliseconds by
+  frame 12 (it does at 4), and no frame may step the cycle past its frame's time. It
+  passed on v0.1.0's code too; it is there for the mutant that makes the frame leaving
+  the wall clock step across the two clocks (`lastNow = +1.0`), which steps 7.5.
+
 ## Verified, and assumed
 
 Verified on this Mac (numbers in README Status): everything `tools/verify.sh` runs.
+
+For v0.1.1 (2026-12-05, same machine): `tools/verify.sh` all green against a fresh
+universal build, the `oxbow` step and the "Arena presets" step included; 18 picture checks
+on Apple's software renderer as well as the GPU; 12 negative controls and 37 mutants
+caught. In Arena 7.29 on macOS, through its REST API, the plugin loaded, all six presets
+were listed and each recalled exactly (`arena_presets.py check`), and each was drawn there
+as a still on a test picture (`arena_presets.py shots`). None was checked moving.
 
 Assumed, not measured:
 
@@ -229,13 +294,18 @@ at 320×180, in `verify.sh`.
   half-float ulp plus float sums, and on a rasteriser that rounds instead of
   truncating it would only be looser than needed.
 - **`--still`, `--clock`, `--mix` at 0:** bit for bit.
+- **`--repeat`, `--idle`:** byte for byte against the same take drawn once, or computed
+  every frame. The guard is on host time, not pixels.
+- **`--millis`:** the plugin's own clock and cycle phase, in double.
+- **`--state`:** GL state read back through the API: exact, and raster-independent.
 - **`--resize`:** the integer law, exact anywhere.
 - **`--adaptive`:** the plugin's own state, in double, plus the output for the slats.
-- **No GL:** `--palettes`, `--custom`, `--oklab`, `--bluenoise` and `--names`.
+- **No GL:** `--palettes`, `--custom`, `--oklab`, `--bluenoise`, `--names` and
+  `--construct`.
 
 ## The negative controls and mutants
 
-Each check fails against a wrong model. `--negative` has 11:
+Each check fails against a wrong model. `--negative` has 12:
 
 - nearest by RGB distance;
 - Knoll's error kept in OKLab instead of light;
@@ -247,10 +317,11 @@ Each check fails against a wrong model. `--negative` has 11:
 - a fresh median cut every frame, shown at once;
 - the block mean for Adaptive's samples;
 - a resize that clears the frozen indices;
+- every draw counted as a new instant (v0.1.1, `--repeat`);
 - a white-noise mask.
 
-`tools/mutate.sh` changes one character of the shipped GLSL or C++ 35 times (19 GLSL,
-16 C++) and requires the named check to fail. All 35 are caught. They cover:
+`tools/mutate.sh` changes one character of the shipped GLSL or C++ 37 times (19 GLSL,
+18 C++) and requires the named check to fail. All 37 are caught. They cover:
 
 - **The clip:** decoded at gamma 2.5.
 - **OKLab:** its matrices, cube root and distance, on the GPU and the CPU.
@@ -264,6 +335,8 @@ Each check fails against a wrong model. `--negative` has 11:
 - **Cycle:** its direction, Ping-Pong's way back, the step count, beats to the bar and
   Cycle Rate's mapping.
 - **The DAC:** its widening and its rounding.
+- **The host's clock (v0.1.1):** the repeat guard (`<=` → `>=`, `--repeat`) and the frame
+  that leaves the wall clock for the host's (`--millis`).
 
 **The recorded GLSL mutation** (the brief asks for one written down): in the quantise
 pass, Knoll's error `error += t - PalLin[ e ];` becomes `error += t + PalLin[ e ];`.
@@ -336,10 +409,56 @@ Headless, the page loads with no console message on Chrome's Metal backend. On S
 the Adaptive palette's synchronous read-back draws four "GPU stall due to ReadPixels"
 performance warnings, which is the read-back working as the plugin's does.
 
+**v0.1.1's changes are not ported.** The repeat guard, the once-an-instant Adaptive and its
+idle skip are not in `demo/plugin.js`: the page draws each frame once, so none can arise
+there (the idle skip would change no pixel anyway). Nor are the Arena presets: they are
+Resolume's menu, not a control.
+
+## Arena-native presets (v0.1.1)
+
+Six presets in Resolume's own preset menu, written by the fleet kit
+(`~/Projects/infrastructure/stoatworks-backend/resolume-presets/`): C64 Demo, Game Boy,
+Teletext, VGA Adaptive, Fire Cycle and Beat Cycle. Ledger keyed `RM01`
+(`arena_presets_embed(ramdac_core … RM01)`).
+
+- **There is no Preset control, so every preset is Arena-only and `presets/arena.json` is
+  written by hand.** Edit it, then run
+  `python3 ~/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py build <worktree>`,
+  which writes `presets/arena/**.xml`. `cmake/ArenaPresets.cmake` compiles that in, so
+  commit both: the build needs nothing but CMake. verify.sh's "Arena presets" step runs the
+  kit's `build . --check` and fails if the XML is stale; it is skipped loudly when the kit
+  is missing (`ARENA_PRESETS_KIT` overrides the path).
+- **Values are slider positions (0..1), as the host stores them.** Cycle Rate is
+  60·v² steps a second (Fire Cycle 0.2582 = 4 a second; Beat Cycle 0.129 with Cycle Sync
+  Beat = 1 a beat), Adapt is 4·v² seconds (VGA Adaptive 0.274 = 0.3 s, the default).
+  Choices are written by option NAME ("Commodore 64", "Dot Diffusion", "Ping-Pong"),
+  looked up in `presets/arena-schema.json`, never by position.
+- **`keep` (no preset touches them):** Mix, Freeze, Swap, Alpha, Swap To, Swap Style and
+  Arena's Opacity. A Swap left above 0 therefore masks the preset's palette with Swap To's.
+  The About block is text and buttons: never carried.
+- **Flashing.** Fire Cycle steps 4 a second over 8 entries (a wrap every 2 s), Beat Cycle a
+  step a beat, Smooth. Keep any new cycling preset at least that gentle; the user guide's
+  note covers the rest.
+- **Against a running Arena:** `arena_presets.py harvest <worktree>` re-reads the control
+  list into `presets/arena-schema.json` (redo it when a control changes); `check` and
+  `shots` need Arena restarted on the new build, because it reads the preset folder once,
+  at startup.
+- **The install:** the constructor calls `installBundled` once per process, only inside
+  Arena or Avenue. It replaces only a preset it wrote and the user hasn't edited, and never
+  deletes one, so a renamed or dropped preset stays on users' disks: keep the names stable.
+  `STOATWORKS_ARENA_PRESETS=off` stops it. `source/ArenaPresets.{h,cpp}` and
+  `cmake/ArenaPresets.cmake` are vendored by the kit's `sync.sh`: fix the master, never
+  here.
+- In Arena 7.29 on macOS all six were listed, recalled exactly and drawn as stills, never
+  watched moving.
+
 ## Not done
 
-- **Never loaded into Resolume on macOS.**
-  - On Windows the release build passed the fleet's Arena gate in Arena 7.27.1 on win-lab
+- **In Resolume, only driven through REST on macOS, and through the Windows gate's
+  still.** On macOS, v0.1.1's presets were checked in Arena 7.29 (above); the repeat guard,
+  the idle Adaptive and the GL state are proven by the harness against what Resolume does,
+  not watched in Arena. v0.1.1 on Windows: WINDOWS_PENDING.
+  - On Windows v0.1.0's release build passed the fleet's Arena gate in Arena 7.27.1 on win-lab
     (llvmpipe, no GPU), twice (2026-11-02): 9 passed, 0 failed, 1 skipped, all 27 controls
     as declared, 15 of the plugin's moving a still (7 under a precondition: Adaptive for
     Colours, a half or whole swap for Order, Swap To and Swap Style, Forward for the cycle's
@@ -349,11 +468,14 @@ performance warnings, which is the read-back working as the plugin's does.
   - `tools/wincheck.ps1` had never run until the first release dispatch (2026-11-02), and it
     failed there on a check still asking for slitscan's `Mode` and `Scan Time`. The DLL
     was fine. A copied check is only adapted once it has run.
-- No presets yet. The browser demo is above.
+- No Preset control; the six Arena presets are above. The browser demo is above too.
+- **Adaptive's read-back is still a synchronous `glReadPixels` every frame** it computes,
+  idle frames included. An asynchronous (PBO) read-back would stop the stall but add a frame
+  of palette lag.
 - **Not built:**
   - several cycle ranges at once;
   - Floyd–Steinberg proper (serial both ways);
-  - a PBO read-back a frame late for Adaptive;
+  - a PBO read-back a frame late for Adaptive (above);
   - unclamped dot diffusion.
 - **Open questions for Allan:**
   - whether to fix Dot Diffusion's tone (above);

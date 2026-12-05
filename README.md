@@ -10,10 +10,13 @@
 > - A palette swap keeps every one of 921 600 indices.
 > - Colour cycling rotates the table while the picture's indices stay still.
 > - Every dither holds still on a still clip, bit for bit.
+> - Resolume's repeat draws of one frame give the same picture, byte for byte.
 >
-> 11 negative controls and 35 one-character mutants prove the checks can fail. On Windows
-> the release build has run in Resolume Arena, on software rendering, through the fleet's
-> Arena gate. It has **never been loaded into Resolume on macOS**. The full rundown is
+> 12 negative controls and 37 one-character mutants prove the checks can fail. In Resolume
+> it has only been driven through Arena's REST API: on macOS, Arena 7.29 loaded v0.1.1,
+> listed and recalled its six presets and drew each as a still; nobody has watched it in
+> Arena's window. On Windows v0.1.0's release build ran in Arena on software rendering,
+> through the fleet's Arena gate; v0.1.1 on Windows: WINDOWS_PENDING. The full rundown is
 > under [Status](#status).
 
 Indexed colour, as an FFGL effect for [Resolume](https://resolume.com) Arena and Avenue.
@@ -189,17 +192,58 @@ The defaults are PICO-8 through Bayer 4 at Pixel Size 2, with the swap waiting o
 Commodore 64 with a Fade, and cycling off. When cycling is on it runs at eight steps a
 second over the whole table.
 
+## Presets in Resolume's preset menu
+
+From v0.1.1 Resolume's own preset menu (the dropdown at the top of the effect's panel) has
+six. Ramdac has no Preset control, so all six are Arena-only:
+
+- **C64 Demo**: the Commodore 64 in its Native order, Bayer 4, Pixel Size 3.
+- **Game Boy**: the four greens, Bayer 2 at 0.8, Pixel Size 4.
+- **Teletext**: the eight colours, no dither, Pixel Size 8.
+- **VGA Adaptive**: 16 colours chosen from the clip at Adapt 0.3 s, through an 18-bit (VGA)
+  DAC, Dot Diffusion, Pixel Size 2.
+- **Fire Cycle**: PICO-8 through a 12-bit (Amiga) DAC with Blue Noise, the lighter half
+  (entries 8–15) cycling Forward at 4 steps a second, Step.
+- **Beat Cycle**: PICO-8 with Bayer 8, all sixteen cycling Ping-Pong one step a beat,
+  Smooth.
+
+There's nothing to install: the first time Arena or Avenue loads Ramdac, it writes them into
+`Documents/Resolume Arena/Presets/Video Effects/SW Ramdac/` (Avenue's own folder in Avenue)
+before Resolume reads that folder. They leave Mix, Freeze, Swap, Swap To, Swap Style, Alpha
+and Arena's Opacity alone, so a Swap left above 0 masks the preset's palette with Swap To's:
+bring Swap back to 0 to see it. Ramdac only replaces a preset it wrote and you haven't changed: edit one and yours
+stays, delete one and it stays gone. Delete the folder to get them all back, or set
+`STOATWORKS_ARENA_PRESETS=off` to stop it writing anything.
+
+The two cycling presets change colour over time: Fire Cycle steps 4 times a second (its 8
+colours wrap every 2 s), Beat Cycle one step a beat with a smooth blend. A high Cycle Rate
+with Step on a high-contrast palette can flicker; see the user guide's note.
+
 ## Status
 
-**v0.1.0**, the first release. Measured offline on one Mac, and run in Resolume Arena on
-Windows. There's a [user guide](https://stoatworks-labs.com/software/ramdac/guide/).
+**v0.1.1**. Measured offline on one Mac, loaded in Resolume Arena 7.29 on macOS through its
+REST API, and (v0.1.0) run in Resolume Arena on Windows. There's a
+[user guide](https://stoatworks-labs.com/software/ramdac/guide/).
+
+### Fixed in v0.1.1
+
+- **An Adaptive palette is the same in every view.** Resolume draws each frame more than
+  once (preview, output, thumbnails), and each extra draw refined the palette again, so the
+  preview and the output could differ (14 of 30 sampled frames did) and the palette settled
+  faster than Adapt said. Now each frame is computed once; a repeated draw moves nothing,
+  the cycle included.
+- **Adaptive idles on a still.** Once its palette has settled on a still image it stops
+  recomputing it, to the bit the same picture: about 1.2 ms of CPU saved per layer per frame.
+- **The host's GL state is left as it was found**: its shader program and textures, on
+  every frame, at load and at unload.
+- **The log folder is made without a shell**, and works when the home path contains a quote.
 
 ### Measured offline, on macOS
 
 `tools/verify.sh` passes on this machine (Apple Silicon, macOS 26) against a fresh
 universal Release build. It runs every picture check at **two rasters**, 1280×720 and
-320×180, and again on **Apple's software renderer** at 320×180, where all 15 picture
-checks pass too (158 judgements). The whole run takes about eight minutes. Numbers below
+320×180, and again on **Apple's software renderer** at 320×180, where all 18 picture
+checks pass too (167 judgements). The whole run takes about eight minutes. Numbers below
 are at 1280×720:
 
 | check | result |
@@ -215,10 +259,15 @@ are at 1280×720:
 | `--adaptive` | after a cut to a still the target settles at once and the picture holds from frame 47 (the one-pole's bound at 0.3 s: 48); under two codes of noise on every pixel every frame no entry moves more than **0.0014** in OKLab a frame (bound 0.002, a tenth of a just-noticeable difference; 0.0016 at 320×180); k-means never ends worse than its median cut (0 of 440 frames); white slats a pixel wide over navy stay white |
 | `--dac` | at 12, 18 and 9 bits, plain, mid-fade, mid-cycle and Adaptive: **0** channels off the DAC's grid; PICO-8's sixteen land on each grid's nearest level |
 | `--freeze`, `--resize` | 40 frozen frames of a moving clip while the table cycles: 0 indices changed; a resize or a new Pixel Size under Freeze: **0** cells not the old index under their centre |
-| `--alpha`, `--mix`, `--state` | a premultiplied cell at coverage ½ shows its entry × ½ (Keep) or the entry (Opaque), 0 wrong; Mix 0 is the clip bit for bit; the host's GL state comes back for every dither, across resizes and Freeze |
-| offline | the eleven tables against their sources, 0 differ; the Custom parser; Ottosson's published OKLab table reproduced to 4.0e-4 (three printed decimals), and the plugin's matrices within 8.7e-5 of that route; the blue-noise mask a permutation of 0–4095 with 0.0003 of white noise's low-frequency power; every name within 16 bytes |
-| `--negative` | **11** deliberately wrong models, **11** caught |
-| mutation | **35** one-character mutants of the shipped GLSL and C++, **35** caught |
+| `--alpha`, `--mix` | a premultiplied cell at coverage ½ shows its entry × ½ (Keep) or the entry (Opaque), 0 wrong; Mix 0 is the clip bit for bit |
+| `--state` | the host's GL state comes back for every dither, Adaptive's read-back, resizes and Freeze, from v0.1.1 including its program and the textures on its units: **0** items wrong (v0.1.0: 27 over eight frames); InitGL and DeInitGL on a host with its own program, buffers and textures: 0 wrong (v0.1.0's InitGL: 3) |
+| `--repeat` | each frame drawn three times at one host time, as Resolume does, against drawn once: Adaptive 16 and 8 through a moving clip and a cut, cycling Free and on the beat, **0 of 30** sampled frames differ, and the draws of one instant are one picture (v0.1.0: 14 of 30 differed on Adaptive) |
+| `--millis` | a host sending milliseconds 499 217 238 in, three draws an instant: the unit settles on milliseconds by frame 4 (bound 12), and no frame steps the cycle past its frame's time |
+| `--idle` | Adaptive on a clip that goes still: 41 updates skipped once settled (bound 30), and the take byte for byte the one that computes every frame; the median cut and k-means 1.22 ms → 0.002 ms a frame on a still |
+| offline | the eleven tables against their sources, 0 differ; the Custom parser; Ottosson's published OKLab table reproduced to 4.0e-4 (three printed decimals), and the plugin's matrices within 8.7e-5 of that route; the blue-noise mask a permutation of 0–4095 with 0.0003 of white noise's low-frequency power; every name within 16 bytes, none called Opacity (Arena's own); `--construct`: the first constructor 28 µs (bound 2 ms) and no log folder made, outside Resolume, and the first log line makes the folder through a path with a quote and a space (v0.1.0: nothing written) |
+| `--negative` | **12** deliberately wrong models, **12** caught |
+| mutation | **37** one-character mutants of the shipped GLSL and C++, **37** caught |
+| Arena presets | `presets/arena/**.xml`, compiled in, is what `presets/arena.json` says |
 | `tools/sweep.py` | all **21** controls measurably change the picture |
 | `tools/siblings.py` | teletext's eight, copperlist's ×17, and nesolume's Game Boy, NES and Spectrum: the same values |
 | shaders | all 9 compile through `glslc`, not only through Apple's driver |
@@ -232,9 +281,18 @@ Each tolerance is worked out from what can legitimately move a value:
 - **Near-ties:** decisions whose margin is smaller than the input's own rounding could move
   it are counted and left unjudged, never guessed.
 
+### In Resolume Arena, on macOS
+
+v0.1.1 has been loaded in **Resolume Arena 7.29** on this Mac and driven through its REST
+API: every one of the six presets in Resolume's menu was listed and recalled exactly, and
+each was drawn there as a still on a test picture. None was watched moving. `tools/verify.sh`
+passes, including its `oxbow` host step and its "Arena presets" step.
+
 ### In Resolume Arena, on Windows
 
-The fleet's Arena gate (`arena/` in plugin-bench) ran the release workflow's own Windows build
+v0.1.1 on Windows: WINDOWS_PENDING.
+
+For v0.1.0, the fleet's Arena gate (`arena/` in plugin-bench) ran the release workflow's own Windows build
 in **Resolume Arena 7.27.1** on win-lab, a Windows VM with no GPU (Mesa's llvmpipe), twice. Both
 times the DLL loads and registers as `SW Ramdac`, `RM01`, an effect; all 27 controls (Arena's
 Opacity and the plugin's 26) arrive with the names, order, types, ranges and defaults declared;
@@ -250,29 +308,35 @@ Software rendering says nothing about a GPU, or about speed.
 
 ### Cost
 
-GPU time by `GL_TIME_ELAPSED`, median of 60 frames after a warm-up, at Pixel Size 2. The
-GPU is shared with other work, so the small numbers wobble from run to run.
+v0.1.1, the build being released. GPU time by `GL_TIME_ELAPSED`, median of 60 frames after
+a warm-up, at Pixel Size 2. The GPU is shared with other work, so the small numbers wobble
+from run to run.
 
 | | 720p | 1080p | 4K |
 | --- | --- | --- | --- |
-| None | 0.26 | 0.42 | 1.52 |
-| Bayer 4 | 0.95 | 1.32 | 2.37 |
-| Bayer 8 | 1.34 | 1.60 | 5.41 |
-| Blue Noise | 0.72 | 1.42 | 5.35 |
-| Dot Diffusion | 3.34 | 3.65 | 4.19 |
-| Adaptive 16, Bayer 4 | 2.98 | 3.12 | 6.09 |
+| None | 0.29 | 0.52 | 1.69 |
+| Bayer 4 | 0.60 | 1.01 | 2.65 |
+| Bayer 8 | 1.09 | 1.99 | 4.76 |
+| Blue Noise | 0.83 | 1.84 | 4.77 |
+| Dot Diffusion | 2.80 | 3.41 | 4.13 |
+| Adaptive 16, Bayer 4 | 2.46 | 3.65 | 5.14 |
 
-In milliseconds, from `verify.sh`'s own run. An earlier run on a quieter GPU measured
-None at 0.09 ms and Bayer 4 at 0.25 ms at 720p, and Dot Diffusion at 2.41. The 4K figures
-agree to within a fifth. Dot Diffusion's 128 small draws make it cost about the same at
+In milliseconds, from v0.1.1's `verify.sh` run. v0.1.0's table, from an earlier run, had
+Bayer 4 at 0.95 ms and Dot Diffusion at 3.34 ms at 720p, and a run on a quieter GPU before
+that measured None at 0.09 ms and Bayer 4 at 0.25 ms; the 4K figures agree to within a
+fifth across all three. Dot Diffusion's 128 small draws make it cost about the same at
 every size. Adaptive adds a synchronous read-back and k-means on the CPU, about 0.3 ms
-more wall time. macOS figures only.
+more wall time; from v0.1.1, once its palette has settled on a still image, only the
+read-back. macOS figures only.
 
 ### Not established
 
-- **It's never been loaded into Resolume on macOS.** On a Mac it has only been measured
+- **Resolume has only driven it through its REST API.** On a Mac, Arena 7.29 loaded
+  v0.1.1, recalled its presets and drew each as a still; everything else was measured
   offline against the plugin's own class in a headless CGL context, plus an `oxbow` load.
-  On Windows, Arena has only run it on software rendering, on a still picture.
+  The repeat guard, the idle Adaptive and the GL state are proven by the harness against
+  what Resolume does, not watched in Arena. On Windows, Arena has only run v0.1.0 on
+  software rendering, on a still picture.
 - **Nobody has seen yet:**
   - how Cycle Sync follows Arena's transport;
   - what a GPU other than this Mac's makes of it;
@@ -286,7 +350,9 @@ more wall time. macOS figures only.
   exact).
 - **Adaptive follows the clip at Adapt seconds** (0.3 by default). A flash shorter than
   that is never fully reached, so set Adapt to 0 for a strobing clip.
-- No presets.
+- **Adaptive's read-back waits for the GPU** every frame it computes. Reading it a frame
+  late would stop the wait but put the palette a frame behind.
+- No Preset control: the six presets are in Resolume's own menu only.
 
 [AGENTS.md](AGENTS.md) lists what else is assumed.
 
@@ -325,7 +391,9 @@ cmake --install build
 The last one copies `Ramdac.bundle` into `~/Documents/Resolume Arena/Extra Effects`.
 Restart Arena and it's under Effects as **SW Ramdac**.
 
-Windows needs Visual Studio 2022 and vcpkg (for GLEW). It hasn't been built there yet.
+Windows needs Visual Studio 2022 and vcpkg (for GLEW). The release workflow
+(`.github/workflows/release.yml`) builds the Windows DLL, and v0.1.0's build passed the
+fleet's Arena gate on Windows (see [Status](#status)).
 
 ## Building and testing
 
@@ -336,8 +404,10 @@ tools/verify.sh
 That's everything:
 
 - a fresh universal build;
-- every check at two rasters and on the software renderer;
+- every check at two rasters and on the software renderer, Resolume's repeat draws and
+  millisecond clock among them;
 - the negative controls, the mutants, and the sweep for dead controls;
+- that the compiled-in Arena presets are what `presets/arena.json` says;
 - the shared-colour check against the sibling plugins;
 - the bundle's architecture and plist, and an ad-hoc signature;
 - a host's view of the bundle through `oxbow`;
