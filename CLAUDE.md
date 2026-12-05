@@ -83,7 +83,7 @@ table's swap/cycle arithmetic, or any tolerance in the harness.
 - `source/ArenaPresets.{h,cpp}` and `cmake/ArenaPresets.cmake` are vendored by the kit's `sync.sh`; edit the master. The constructor calls `installBundled`, which writes only inside Arena/Avenue, once per process, and never deletes: keep preset names stable once shipped. So the constructor does touch the disk inside Resolume; `--construct` runs outside it.
 
 ## Not done yet
-- In Resolume only driven through its REST API: on macOS Arena 7.29 loaded v0.1.1, listed and recalled the six presets exactly and drew each as a still. v0.1.1 on Windows: WINDOWS_PENDING. v0.1.0's release build passed the fleet's Arena gate on Windows (Arena 7.27.1 on win-lab, software rendering), twice; plugin-bench's `arena/expect/ramdac.json` is its expectation.
+- In Resolume only driven through its REST API: on macOS Arena 7.29 loaded v0.1.1, listed and recalled the six presets exactly and drew each as a still. v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none (1 skipped). v0.1.0's release build passed the fleet's Arena gate on Windows (Arena 7.27.1 on win-lab, software rendering), twice; plugin-bench's `arena/expect/ramdac.json` is its expectation.
 - Adaptive's read-back is a synchronous `glReadPixels` every frame it computes; an async (PBO) read-back would add a frame of palette lag.
 - The user guide is `docs/USER-GUIDE.md` (and `.pdf`), built by the website's `scripts/build_guides.py ramdac`.
 

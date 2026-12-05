@@ -6,7 +6,7 @@ The why. `CLAUDE.md` has the commands; `README.md` the claims and the numbers;
 Released at **v0.1.0** on 2026-11-02. **v0.1.1** adds Arena-native presets (six, see
 *Arena-native presets*) and the fixes under "Resolume's habits, found for v0.1.1" in the
 traps. On macOS Resolume has only driven it through its REST API (the presets).
-v0.1.1 on Windows: WINDOWS_PENDING.
+v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none (1 skipped).
 
 ## The idea
 
@@ -457,7 +457,7 @@ Teletext, VGA Adaptive, Fire Cycle and Beat Cycle. Ledger keyed `RM01`
 - **In Resolume, only driven through REST on macOS, and through the Windows gate's
   still.** On macOS, v0.1.1's presets were checked in Arena 7.29 (above); the repeat guard,
   the idle Adaptive and the GL state are proven by the harness against what Resolume does,
-  not watched in Arena. v0.1.1 on Windows: WINDOWS_PENDING.
+  not watched in Arena. v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none (1 skipped).
   - On Windows v0.1.0's release build passed the fleet's Arena gate in Arena 7.27.1 on win-lab
     (llvmpipe, no GPU), twice (2026-11-02): 9 passed, 0 failed, 1 skipped, all 27 controls
     as declared, 15 of the plugin's moving a still (7 under a precondition: Adaptive for

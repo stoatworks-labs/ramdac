@@ -16,7 +16,7 @@
 > it has only been driven through Arena's REST API: on macOS, Arena 7.29 loaded v0.1.1,
 > listed and recalled its six presets and drew each as a still; nobody has watched it in
 > Arena's window. On Windows v0.1.0's release build ran in Arena on software rendering,
-> through the fleet's Arena gate; v0.1.1 on Windows: WINDOWS_PENDING. The full rundown is
+> through the fleet's Arena gate; v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none (1 skipped). The full rundown is
 > under [Status](#status).
 
 Indexed colour, as an FFGL effect for [Resolume](https://resolume.com) Arena and Avenue.
@@ -290,7 +290,7 @@ passes, including its `oxbow` host step and its "Arena presets" step.
 
 ### In Resolume Arena, on Windows
 
-v0.1.1 on Windows: WINDOWS_PENDING.
+v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none (1 skipped).
 
 For v0.1.0, the fleet's Arena gate (`arena/` in plugin-bench) ran the release workflow's own Windows build
 in **Resolume Arena 7.27.1** on win-lab, a Windows VM with no GPU (Mesa's llvmpipe), twice. Both

@@ -36,7 +36,7 @@ the clip strobes and at the default 0.3 s the palette would still be following t
 > listed and recalled each of the six presets in its menu exactly, and drew each one as a still
 > on a test picture. That's all. Nobody has watched it moving in Arena's window, watched Cycle
 > Sync follow Arena's transport, or seen what Resolume's own clips do to the frame rate at 4K.
-> On **Windows**, v0.1.1: WINDOWS_PENDING. v0.1.0's release build loads, registers as `SW Ramdac`
+> On **Windows**, v0.1.1: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none (1 skipped). v0.1.0's release build loads, registers as `SW Ramdac`
 > (`RM01`, an effect) and renders in Resolume Arena 7.27.1 on software rendering (no GPU), twice,
 > with all its controls as declared and Arena's log clean, and 15 of them measurably changed
 > Arena's picture of a still. The other six can't show on a still, opaque picture, or weren't
