@@ -36,6 +36,15 @@ struct SavedGLState
 	GLint arrayBuffer;
 	GLint activeTexture;
 	GLboolean colourMask[ 4 ];
+	GLint program;
+	GLint drawFramebuffer;
+	GLint readFramebuffer;
+	/// The units the passes bind (0 and 1): every ffglex scoped binding and
+	/// every unbindTextureUnits leaves 0 there, not the host's texture.
+	static constexpr int kUnits = 2;
+	GLint texture[ kUnits ];
+	/// And the host's active unit's, whichever it is.
+	GLint activeBinding;
 
 	void Capture()
 	{
@@ -65,6 +74,16 @@ struct SavedGLState
 		//The count pass turns colour writes off; a host that found them off
 		//would draw nothing after us.
 		glGetBooleanv( GL_COLOR_WRITEMASK, colourMask );
+		glGetIntegerv( GL_TEXTURE_BINDING_2D, &activeBinding );
+		glGetIntegerv( GL_CURRENT_PROGRAM, &program );
+		glGetIntegerv( GL_DRAW_FRAMEBUFFER_BINDING, &drawFramebuffer );
+		glGetIntegerv( GL_READ_FRAMEBUFFER_BINDING, &readFramebuffer );
+		for( int unit = 0; unit < kUnits; ++unit )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + unit ) );
+			glGetIntegerv( GL_TEXTURE_BINDING_2D, &texture[ unit ] );
+		}
+		glActiveTexture( static_cast< GLenum >( activeTexture ) );
 	}
 
 	void Restore() const
@@ -90,7 +109,16 @@ struct SavedGLState
 		//across plugin calls would otherwise find it gone.
 		glBindVertexArray( static_cast< GLuint >( vertexArray ) );
 		glBindBuffer( GL_ARRAY_BUFFER, static_cast< GLuint >( arrayBuffer ) );
+		glUseProgram( static_cast< GLuint >( program ) );
+		glBindFramebuffer( GL_DRAW_FRAMEBUFFER, static_cast< GLuint >( drawFramebuffer ) );
+		glBindFramebuffer( GL_READ_FRAMEBUFFER, static_cast< GLuint >( readFramebuffer ) );
+		for( int unit = kUnits - 1; unit >= 0; --unit )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + unit ) );
+			glBindTexture( GL_TEXTURE_2D, static_cast< GLuint >( texture[ unit ] ) );
+		}
 		glActiveTexture( static_cast< GLenum >( activeTexture ) );
+		glBindTexture( GL_TEXTURE_2D, static_cast< GLuint >( activeBinding ) );
 		glColorMask( colourMask[ 0 ], colourMask[ 1 ], colourMask[ 2 ], colourMask[ 3 ] );
 	}
 };
@@ -103,6 +131,9 @@ struct ScopedGLState
 	ScopedGLState()
 	{
 		saved.Capture();
+		//Every scoped binding and upload of ours on unit 0, which is saved,
+		//never on whichever unit the host left active.
+		glActiveTexture( GL_TEXTURE0 );
 		glDisable( GL_DEPTH_TEST );
 		glDisable( GL_CULL_FACE );
 		glDisable( GL_SCISSOR_TEST );

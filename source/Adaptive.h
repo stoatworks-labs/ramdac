@@ -32,6 +32,11 @@
       DAC or are within kSnap of each other in OKLab: a still clip reaches a
       still palette in a bounded number of frames, and from then on the
       picture is bit for bit the same.
+    - **Nothing is redone that cannot change.** Once a frame left the target
+      where it was and what is shown on it, the next frame with the same
+      samples, Colours and DAC would compute exactly the same palette again:
+      it is skipped (rmtest --idle). A still clip costs the read-back, not
+      the median cut and k-means.
 */
 namespace ramdac
 {
@@ -91,6 +96,11 @@ public:
 	{
 		return reseeded;
 	}
+	/// Updates skipped because nothing could change (--idle).
+	long Skipped() const
+	{
+		return skipped;
+	}
 
 	void Reset();
 
@@ -99,6 +109,11 @@ public:
 	void SetColdForTest( bool c )
 	{
 		cold = c;
+	}
+	/// --idle's reference: every Update computed, none skipped.
+	void SetNoSkipForTest( bool on )
+	{
+		noSkip = on;
 	}
 
 private:
@@ -112,6 +127,15 @@ private:
 	int rounds       = 0;
 	bool reseeded    = false;
 	bool cold        = false;
+	bool noSkip      = false;
+
+	//The last Update's inputs, and whether it was a fixed point: the target
+	//unmoved and what is shown on it.
+	std::vector< float > lastInput;
+	int lastColours  = -1;
+	int lastDacBits  = -1;
+	bool fixedPoint  = false;
+	long skipped     = 0;
 };
 
 } // namespace ramdac

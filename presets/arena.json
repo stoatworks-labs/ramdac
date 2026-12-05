@@ -1,0 +1,98 @@
+{
+  "SW Ramdac": {
+    "kind": "effect",
+    "uid": "RM01",
+    "keep": [
+      "Mix",
+      "Freeze",
+      "Swap",
+      "Alpha",
+      "Swap To",
+      "Swap Style",
+      "Opacity"
+    ],
+    "presets": [
+      {
+        "name": "C64 Demo",
+        "params": {
+          "Palette": "Commodore 64",
+          "Order": "Native",
+          "DAC": "24-bit",
+          "Dither": "Bayer 4",
+          "Dither Amount": 1.0,
+          "Pixel Size": 3.0,
+          "Cycle": "Off"
+        }
+      },
+      {
+        "name": "Game Boy",
+        "params": {
+          "Palette": "Game Boy",
+          "Order": "Lightness",
+          "DAC": "24-bit",
+          "Dither": "Bayer 2",
+          "Dither Amount": 0.8,
+          "Pixel Size": 4.0,
+          "Cycle": "Off"
+        }
+      },
+      {
+        "name": "Teletext",
+        "params": {
+          "Palette": "Teletext",
+          "DAC": "24-bit",
+          "Dither": "None",
+          "Pixel Size": 8.0,
+          "Cycle": "Off"
+        }
+      },
+      {
+        "name": "VGA Adaptive",
+        "params": {
+          "Palette": "Adaptive",
+          "Colours": 16.0,
+          "Adapt": 0.274,
+          "DAC": "18-bit",
+          "Dither": "Dot Diffusion",
+          "Dither Amount": 1.0,
+          "Pixel Size": 2.0,
+          "Cycle": "Off"
+        }
+      },
+      {
+        "name": "Fire Cycle",
+        "params": {
+          "Palette": "PICO-8",
+          "Order": "Lightness",
+          "DAC": "12-bit",
+          "Dither": "Blue Noise",
+          "Dither Amount": 1.0,
+          "Pixel Size": 2.0,
+          "Cycle": "Forward",
+          "Cycle Rate": 0.2582,
+          "Cycle Sync": "Free",
+          "Cycle Start": 8.0,
+          "Cycle Length": 8.0,
+          "Cycle Blend": "Step"
+        }
+      },
+      {
+        "name": "Beat Cycle",
+        "params": {
+          "Palette": "PICO-8",
+          "Order": "Lightness",
+          "DAC": "24-bit",
+          "Dither": "Bayer 8",
+          "Dither Amount": 1.0,
+          "Pixel Size": 2.0,
+          "Cycle": "Ping-Pong",
+          "Cycle Rate": 0.129,
+          "Cycle Sync": "Beat",
+          "Cycle Start": 0.0,
+          "Cycle Length": 16.0,
+          "Cycle Blend": "Smooth"
+        }
+      }
+    ]
+  }
+}

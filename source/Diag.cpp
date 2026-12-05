@@ -1,5 +1,6 @@
 #include "Diag.h"
 
+#include <cerrno>
 #include <cstdlib>
 #include <ctime>
 #include <fstream>
@@ -7,6 +8,8 @@
 
 #if defined( _WIN32 )
 	#include <windows.h>
+#else
+	#include <sys/stat.h>
 #endif
 
 namespace ramdac::diag
@@ -67,8 +70,17 @@ void createDirectories( const std::string& path )
 	}
 	CreateDirectoryA( path.c_str(), nullptr );
 #else
-	std::string command = "mkdir -p '" + path + "'";
-	(void)std::system( command.c_str() );
+	//mkdir(2) one component at a time. Never a shell: `mkdir -p` through
+	//std::system took 3-8 ms inside the host and broke on a quote in $HOME.
+	std::string partial;
+	for( size_t i = 0; i < path.size(); ++i )
+	{
+		partial += path[ i ];
+		if( path[ i ] == '/' && partial.size() > 1 )
+			(void)::mkdir( partial.c_str(), 0755 );
+	}
+	if( ::mkdir( path.c_str(), 0755 ) != 0 && errno != EEXIST )
+		return;
 #endif
 }
 

@@ -1,5 +1,7 @@
 #include "Ramdac.h"
 
+#include "ArenaPresets.h"
+
 #include "BlueNoise.h"
 #include "Diag.h"
 #include "GLState.h"
@@ -24,6 +26,12 @@ constexpr int kClockVotes = 4;
 /// Seconds of host time a single frame may advance by: a stalled host must
 /// not spin the cycle through a dozen steps in one frame.
 constexpr double kMaxFrameDelta = 0.25;
+
+/// A draw whose host time moved by less than this (and not backwards) is a
+/// repeat of the last instant -- while there have been no more than
+/// kMaxRepeats of them in a row.
+constexpr double kRepeatSeconds = 0.0005;
+constexpr int kMaxRepeats       = 8;
 
 double wallSeconds()
 {
@@ -56,6 +64,18 @@ static_assert( PT_COUNT - PT_ABOUT_FIRST == stoatworks::about::kParamCount,
                "the About run no longer matches StoatworksAbout.h" );
 
 //---------------------------------------------------------------------------
+namespace
+{
+// The preset installer logs once, from the first constructor in Resolume, which
+// can come before InitGL has opened the log: open it here (idempotent, and
+// mkdir(2) rather than a shell) rather than lose the line.
+void presetLog( const std::string& message )
+{
+	ramdac::diag::init();
+	ramdac::diag::info( message );
+}
+} // namespace
+
 RamdacPlugin::RamdacPlugin()
 {
 	SetMinInputs( 1 );
@@ -106,11 +126,19 @@ RamdacPlugin::RamdacPlugin()
 
 	plan        = dither::BuildPlan( false );
 	swappedPlan = dither::BuildPlan( true );
+
+	// Resolume's own preset menu: write the bundled presets into its preset
+	// folder before Arena reads it. Once per process; nothing outside Resolume.
+	stoatworks::arena_presets::installBundled( &presetLog );
 }
 
 //---------------------------------------------------------------------------
 FFResult RamdacPlugin::InitGL( const FFGLViewportStruct* vp )
 {
+	//Building the quad through ffglex leaves the vertex array and array
+	//buffer at 0, and the mask's upload leaves unit 0's texture at 0: the
+	//host's, put back.
+	ScopedGLState restore;
 	diag::init();
 	diag::info( std::string( "GL vendor=" ) + glStringOrUnknown( GL_VENDOR ) + " renderer=" + glStringOrUnknown( GL_RENDERER )
 	            + " version=" + glStringOrUnknown( GL_VERSION ) );
@@ -168,6 +196,29 @@ FFResult RamdacPlugin::InitGL( const FFGLViewportStruct* vp )
 
 	diag::info( "initialised" );
 	return CFFGLPlugin::InitGL( vp );
+}
+
+//---------------------------------------------------------------------------
+bool RamdacPlugin::isRepeatDraw()
+{
+	const double raw = hostTime;
+	if( raw >= 0.0 && lastDrawTime >= 0.0 && !countRepeats )
+	{
+		//In seconds once the unit is settled; before that a raw unit, which
+		//in milliseconds makes the window 0.5 us: an exact repeat only.
+		const double moved = ( raw - lastDrawTime ) * ( clockScale != 0.0 ? clockScale : 1.0 );
+		if( moved >= 0.0 && moved < kRepeatSeconds )
+		{
+			if( ++repeatRun <= kMaxRepeats )
+				return true;
+			repeatRun = 0;
+		}
+		else
+			repeatRun = 0;
+	}
+	lastDrawTime     = raw;
+	adaptiveThisTime = false;
+	return false;
 }
 
 //---------------------------------------------------------------------------
@@ -497,15 +548,21 @@ FFResult RamdacPlugin::ProcessOpenGL( ProcessOpenGLStruct* pgl )
 	//---------------------------------------------------------------------
 	// Time and the beat.
 	//---------------------------------------------------------------------
-	UpdateClock();
-	if( settledJump )
+	//A repeat of the last instant moves no clock, so nothing below advances.
+	const bool repeat = isRepeatDraw();
+	double dt         = 0.0;
+	if( !repeat )
 	{
-		lastNow     = -1.0;
-		settledJump = false;
+		UpdateClock();
+		if( settledJump )
+		{
+			lastNow     = -1.0;
+			settledJump = false;
+		}
+		dt      = lastNow >= 0.0 ? std::clamp( now - lastNow, 0.0, kMaxFrameDelta ) : 0.0;
+		lastNow = now;
+		++frameCount;
 	}
-	const double dt = lastNow >= 0.0 ? std::clamp( now - lastNow, 0.0, kMaxFrameDelta ) : 0.0;
-	lastNow         = now;
-	++frameCount;
 
 	if( barPhase != lastBarPhase && lastBarPhase >= 0.0f )
 		hostBeatSeen = true;
@@ -556,8 +613,14 @@ FFResult RamdacPlugin::ProcessOpenGL( ProcessOpenGLStruct* pgl )
 	//---------------------------------------------------------------------
 	if( !frozen )
 		drawGrid( source, cell );
-	if( adaptiveRun )
+	//Once an instant: the k-means warm-starts from its last answer, so a
+	//repeat would refine it again, and the preview and output would show
+	//different palettes for the same frame (and pay the read-back twice).
+	if( adaptiveRun && !adaptiveThisTime )
+	{
 		runAdaptive( IntegerOf( PT_COLOURS, params[ PT_COLOURS ] ), dt, dacBits );
+		adaptiveThisTime = true;
+	}
 
 	const Palette a = resolve( paletteA, dacBits, order );
 	const Palette b = resolve( paletteB, dacBits, order );
@@ -582,7 +645,8 @@ FFResult RamdacPlugin::ProcessOpenGL( ProcessOpenGLStruct* pgl )
 	//---------------------------------------------------------------------
 	const auto sync   = optionOf< CycleSync >( params, PT_CYCLE_SYNC );
 	const double rate = CycleRateFromParam( params[ PT_CYCLE_RATE ] );
-	cycle.Advance( rate, cycleUnits( sync, dt ) );
+	if( !repeat )
+		cycle.Advance( rate, cycleUnits( sync, dt ) );
 
 	TableInputs in;
 	in.a              = requantise ? b : a;
@@ -638,6 +702,7 @@ FFResult RamdacPlugin::ProcessOpenGL( ProcessOpenGLStruct* pgl )
 //---------------------------------------------------------------------------
 FFResult RamdacPlugin::DeInitGL()
 {
+	ScopedGLState restore;
 	for( FFGLShader* s : { &gridShader, &analysisShader, &quantiseShader, &diffuseShader, &settleShader, &gatherShader, &displayShader,
 	                       &resampleShader } )
 		s->FreeGLResources();

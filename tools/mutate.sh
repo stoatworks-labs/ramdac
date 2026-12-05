@@ -49,6 +49,8 @@ MUTANTS=(
 	"source/Clut.cpp|out.lo + wrap( k - now, length )|out.lo + wrap( k + now, length )|--cycle|C++: the registers rotated against the offset, - -> +"
 	"source/Clut.cpp|return p <= length - 1 ? p : period - p;|return p <= length - 1 ? p : period + p;|--cycle|C++: Ping-Pong's way back a way on, - -> +"
 	"source/Clut.cpp|std::floor( phase + kPhaseSnap )|std::floor( phase - kPhaseSnap )|--cycle|C++: a whole step counted a frame late, + -> -"
+	"source/Ramdac.cpp|if( ++repeatRun <= kMaxRepeats )|if( ++repeatRun >= kMaxRepeats )|--repeat|C++: every repeat of an instant counted as a new one, <= -> >="
+	"source/Ramdac.cpp|lastNow     = -1.0;|lastNow     = +1.0;|--millis|C++: the frame that leaves the wall clock for the host's steps across the two, - -> +"
 	"source/Ramdac.cpp|beats = 4.0 * std::max( d, 0.0 );|beats = 5.0 * std::max( d, 0.0 );|--cycle|C++: five beats to the host's bar, 4 -> 5"
 	"source/Ramdac.cpp|case CycleSync::Bar: return beats / 4.0;|case CycleSync::Bar: return beats / 3.0;|--cycle|C++: a bar of three beats, 4 -> 3"
 	"source/Controls.cpp|return kRateMost * v * v;|return kRateMost * v / v;|--cycle|C++: Cycle Rate always its most, * -> /"
@@ -95,7 +97,7 @@ PY
 	status=0
 	extra=()
 	# The checks that need no GL context take no raster.
-	case "$check" in --palettes|--custom|--oklab|--bluenoise|--names) ;; *) extra=( --size 320x180 ) ;; esac
+	case "$check" in --palettes|--custom|--oklab|--bluenoise|--names|--construct) ;; *) extra=( --size 320x180 ) ;; esac
 	limit 300 "$tree/build/rmtest" "$check" ${extra[@]+"${extra[@]}"} >"$WORK/log" 2>&1 || status=$?
 	if [[ "$status" -eq 0 ]]; then
 		printf '   FAIL  %s still PASSES -- the check does not cover this code\n' "$check"

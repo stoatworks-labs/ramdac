@@ -1,0 +1,224 @@
+{
+  "SW Ramdac": {
+    "uid": "RM01",
+    "kind": "effect",
+    "harvested_from": "Arena 7.29.0",
+    "params": [
+      {
+        "name": "Opacity",
+        "type": "kept"
+      },
+      {
+        "name": "Palette",
+        "type": "choice",
+        "options": [
+          "Adaptive",
+          "Custom",
+          "Teletext",
+          "CGA Mode 4",
+          "CGA 16",
+          "Commodore 64",
+          "ZX Spectrum",
+          "Amstrad CPC",
+          "NES",
+          "Game Boy",
+          "PICO-8",
+          "Workbench 1.3",
+          "Workbench 2.0"
+        ],
+        "default": "PICO-8",
+        "values": [
+          0.0,
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0,
+          7.0,
+          8.0,
+          9.0,
+          10.0,
+          11.0,
+          12.0
+        ],
+        "default_value": 10.0
+      },
+      {
+        "name": "Colours",
+        "type": "range",
+        "min": 2.0,
+        "max": 16.0,
+        "default": 16.0
+      },
+      {
+        "name": "Adapt",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.273861289024353
+      },
+      {
+        "name": "Order",
+        "type": "choice",
+        "options": [
+          "Lightness",
+          "Native"
+        ],
+        "default": "Lightness",
+        "values": [
+          0.0,
+          1.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "DAC",
+        "type": "choice",
+        "options": [
+          "24-bit",
+          "18-bit",
+          "12-bit",
+          "9-bit"
+        ],
+        "default": "24-bit",
+        "values": [
+          0.0,
+          1.0,
+          2.0,
+          3.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Dither",
+        "type": "choice",
+        "options": [
+          "None",
+          "Bayer 2",
+          "Bayer 4",
+          "Bayer 8",
+          "Blue Noise",
+          "Dot Diffusion"
+        ],
+        "default": "Bayer 4",
+        "values": [
+          0.0,
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0
+        ],
+        "default_value": 2.0
+      },
+      {
+        "name": "Dither Amount",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 1.0
+      },
+      {
+        "name": "Pixel Size",
+        "type": "range",
+        "min": 1.0,
+        "max": 16.0,
+        "default": 2.0
+      },
+      {
+        "name": "Swap To",
+        "type": "kept"
+      },
+      {
+        "name": "Swap",
+        "type": "kept"
+      },
+      {
+        "name": "Swap Style",
+        "type": "kept"
+      },
+      {
+        "name": "Cycle",
+        "type": "choice",
+        "options": [
+          "Off",
+          "Forward",
+          "Reverse",
+          "Ping-Pong"
+        ],
+        "default": "Off",
+        "values": [
+          0.0,
+          1.0,
+          2.0,
+          3.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Cycle Rate",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.3651483654975891
+      },
+      {
+        "name": "Cycle Sync",
+        "type": "choice",
+        "options": [
+          "Free",
+          "Beat",
+          "Bar"
+        ],
+        "default": "Free",
+        "values": [
+          0.0,
+          1.0,
+          2.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Cycle Start",
+        "type": "range",
+        "min": 0.0,
+        "max": 15.0,
+        "default": 0.0
+      },
+      {
+        "name": "Cycle Length",
+        "type": "range",
+        "min": 2.0,
+        "max": 16.0,
+        "default": 16.0
+      },
+      {
+        "name": "Cycle Blend",
+        "type": "choice",
+        "options": [
+          "Step",
+          "Smooth"
+        ],
+        "default": "Step",
+        "values": [
+          0.0,
+          1.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Freeze",
+        "type": "kept"
+      },
+      {
+        "name": "Alpha",
+        "type": "kept"
+      },
+      {
+        "name": "Mix",
+        "type": "kept"
+      }
+    ]
+  }
+}

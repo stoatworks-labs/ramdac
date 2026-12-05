@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <numeric>
 
@@ -278,13 +279,35 @@ int RefineKMeans( const std::vector< Sample >& samples, std::vector< Lab >& cent
 
 void Adaptive::Reset()
 {
-	const bool keepCold = cold;
-	*this               = Adaptive {};
-	cold                = keepCold;
+	const bool keepCold   = cold;
+	const bool keepNoSkip = noSkip;
+	*this                 = Adaptive {};
+	cold                  = keepCold;
+	noSkip                = keepNoSkip;
 }
 
 void Adaptive::Update( const float* rgba, int count, int colours, double tau, double dt, int dacBits )
 {
+	//The same samples, Colours and DAC as a frame that was a fixed point:
+	//every step below is a function of those, the target and what is shown,
+	//and the one-pole moves nothing that already sits on its target -- so
+	//this frame would be that one again, to the bit.
+	const size_t values = count > 0 ? static_cast< size_t >( count ) * 4 : 0;
+	const bool sameInput = values == lastInput.size() && colours == lastColours && dacBits == lastDacBits
+	                       && ( values == 0 || std::memcmp( rgba, lastInput.data(), values * sizeof( float ) ) == 0 );
+	if( fixedPoint && sameInput && !cold && !noSkip )
+	{
+		++skipped;
+		return;
+	}
+	if( !sameInput )
+	{
+		lastInput.assign( rgba, rgba + values );
+		lastColours = colours;
+		lastDacBits = dacBits;
+	}
+	const std::vector< Lab > before = target;
+
 	samples.clear();
 	for( int i = 0; i < count; ++i )
 	{
@@ -349,6 +372,16 @@ void Adaptive::Update( const float* rgba, int count, int colours, double tau, do
 	shown8.count = static_cast< int >( shown.size() );
 	for( size_t j = 0; j < shown.size(); ++j )
 		shown8.entries[ j ] = DacRound( Rgb8OfOklab( shown[ j ] ), dacBits );
+
+	auto same = []( const std::vector< Lab >& x, const std::vector< Lab >& y ) {
+		if( x.size() != y.size() )
+			return false;
+		for( size_t i = 0; i < x.size(); ++i )
+			if( x[ i ].L != y[ i ].L || x[ i ].a != y[ i ].a || x[ i ].b != y[ i ].b )
+				return false;
+		return true;
+	};
+	fixedPoint = same( before, target ) && same( shown, target );
 }
 
 } // namespace ramdac

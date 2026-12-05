@@ -87,10 +87,20 @@ public:
 	{
 		adaptive.SetColdForTest( on );
 	}
+	/// --idle's reference: the adaptive palette computed every frame.
+	void SetAdaptiveNoSkipForTest( bool on )
+	{
+		adaptive.SetNoSkipForTest( on );
+	}
 	/// --resize's negative: a new grid forgets the frozen indices.
 	void SetResizeClearsForTest( bool on )
 	{
 		resizeClears = on;
+	}
+	/// --repeat's negative: every draw counted, the repeat guard off.
+	void SetCountRepeatsForTest( bool on )
+	{
+		countRepeats = on;
 	}
 	/// --diffusion's negative: Knuth's weights swapped, 1 orthogonal and 2 diagonal.
 	void SetKnuthSwappedForTest( bool on )
@@ -115,6 +125,11 @@ public:
 	double CyclePhase() const
 	{
 		return cycle.Phase();
+	}
+	/// Seconds a host time unit, once the unit is settled; 0 before.
+	double ClockScale() const
+	{
+		return clockScale;
 	}
 	GLuint GridTexture() const
 	{
@@ -147,6 +162,7 @@ public:
 	}
 
 private:
+	bool isRepeatDraw();
 	void UpdateClock();
 	void refreshCustom();
 	Palette resolve( PaletteId id, int dacBits, Order order ) const;
@@ -215,6 +231,17 @@ private:
 	long frameCount     = 0;
 
 	//-------------------------------------------------------------------
+	// Resolume draws each instant two or more times (preview, output,
+	// thumbnails) with SetTime repeating the same time. A repeat draws the
+	// same picture and advances nothing: not the cycle, not the adaptive
+	// palette's k-means, not the clock. More than kMaxRepeats in a row is a
+	// stopped clock, and every call counts again. The fleet's guard.
+	//-------------------------------------------------------------------
+	double lastDrawTime   = -1.0;///< the host time of the last counted draw, raw
+	int repeatRun         = 0;
+	bool adaptiveThisTime = false;///< the adaptive palette has run for this instant
+
+	//-------------------------------------------------------------------
 	// The beat, as SetBeatInfo last said.
 	//-------------------------------------------------------------------
 	float bpm          = 120.0f;
@@ -229,6 +256,7 @@ private:
 	bool absolutePhase  = false;
 	bool resizeClears   = false;
 	bool knuthSwapped   = false;
+	bool countRepeats   = false;
 };
 
 } // namespace ramdac

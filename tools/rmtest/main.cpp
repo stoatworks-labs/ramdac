@@ -29,6 +29,7 @@
 #include "BlueNoise.h"
 #include "Clut.h"
 #include "Controls.h"
+#include "Diag.h"
 #include "Dither.h"
 #include "Palettes.h"
 #include "Ramdac.h"
@@ -57,7 +58,9 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <sys/stat.h>
 #include <unistd.h>
+#include <thread>
 #include <vector>
 
 using namespace ramdac;
@@ -714,6 +717,10 @@ Floats readTexture( GLuint texture, int width, int height )
 	return pixels;
 }
 
+/// --repeat N: every frame drawn N times at the same host time, as Resolume
+/// draws an instant for its preview, its output and its thumbnails.
+int g_repeat = 1;
+
 //---------------------------------------------------------------------------
 // A rig: the real plugin, a float output framebuffer, a synthetic clock and,
 // when asked for, a synthetic beat.
@@ -729,6 +736,7 @@ struct Rig
 	/// The host's clock: SetTime( origin + seconds x unit ), declared to the
 	/// plugin as `clockScale` seconds a unit.
 	double timeOrigin = 0.0, timeUnit = 1.0, clockScale = 1.0;
+	int repeat = g_repeat;///< draws an instant, every one at the same host time
 	std::function< void( int ) > beforeFrame;
 
 	ProcessOpenGLStruct process    = {};
@@ -827,19 +835,29 @@ struct Rig
 		{
 			if( beforeFrame )
 				beforeFrame( frame );
-			plugin.SetTime( timeOrigin + Seconds( frame ) * timeUnit );
-			if( bpm > 0.0 )
-				plugin.SetBeatInfo( static_cast< float >( bpm ), static_cast< float >( std::fmod( Seconds( frame ) * bpm / 240.0, 1.0 ) ) );
 			++frame;
-			glBindFramebuffer( GL_FRAMEBUFFER, outputFBO );
-			glViewport( 0, 0, width, height );
-			glClearColor( 0.0f, 0.0f, 0.0f, 0.0f );
-			glClear( GL_COLOR_BUFFER_BIT );
-			if( plugin.ProcessOpenGL( &process ) != FF_SUCCESS )
-			{
-				std::fprintf( stderr, "ProcessOpenGL failed\n" );
-				return false;
-			}
+			for( int r = 0; r < std::max( repeat, 1 ); ++r )
+				if( !Redraw() )
+					return false;
+		}
+		return true;
+	}
+
+	/// The last frame drawn again, at the same host time and beat.
+	bool Redraw()
+	{
+		const int f = frame - 1;
+		plugin.SetTime( timeOrigin + Seconds( f ) * timeUnit );
+		if( bpm > 0.0 )
+			plugin.SetBeatInfo( static_cast< float >( bpm ), static_cast< float >( std::fmod( Seconds( f ) * bpm / 240.0, 1.0 ) ) );
+		glBindFramebuffer( GL_FRAMEBUFFER, outputFBO );
+		glViewport( 0, 0, width, height );
+		glClearColor( 0.0f, 0.0f, 0.0f, 0.0f );
+		glClear( GL_COLOR_BUFFER_BIT );
+		if( plugin.ProcessOpenGL( &process ) != FF_SUCCESS )
+		{
+			std::fprintf( stderr, "ProcessOpenGL failed\n" );
+			return false;
 		}
 		return true;
 	}
@@ -1098,6 +1116,7 @@ struct Perturb
 	bool coldAdaptive   = false;///< a fresh median cut every frame, shown at once
 	bool resizeClears   = false;///< a new grid forgets the frozen indices
 	bool knuthSwapped   = false;///< Knuth's weights swapped
+	bool countRepeats   = false;///< every draw counted: the repeat guard off
 	bool whiteMask      = false;///< --bluenoise judges a white-noise permutation instead
 };
 
@@ -1118,6 +1137,7 @@ void applyPerturb( Rig& rig, const Perturb& perturb )
 	rig.plugin.SetColdAdaptiveForTest( perturb.coldAdaptive );
 	rig.plugin.SetResizeClearsForTest( perturb.resizeClears );
 	rig.plugin.SetKnuthSwappedForTest( perturb.knuthSwapped );
+	rig.plugin.SetCountRepeatsForTest( perturb.countRepeats );
 }
 
 /// Every control a check depends on, set: a rig default must never decide
@@ -1414,6 +1434,54 @@ int runBlueNoise( const Perturb& perturb )
 }
 
 //===========================================================================
+// --construct (no GL): Arena 7.29 deinitialises a plugin on one thread while
+// it instantiates the next, and deletes the SDK's prototype mid-instantiateGL
+// if the constructor is slow. The constructor must take microseconds and touch
+// no disk; the log folder is made by InitGL, with mkdir(2) -- never a shell,
+// which took milliseconds and broke on a quote in the path.
+//===========================================================================
+int runConstruct( const Perturb& )
+{
+	std::printf( "\n=== construct: the first constructor is fast and touches no disk; the log folder, nested and with a quote in its "
+	             "path, is made when InitGL opens the log\n" );
+	char base[] = "/tmp/ramdac-construct-XXXXXX";
+	if( mkdtemp( base ) == nullptr )
+	{
+		Check( false, "could not make a scratch folder" );
+		return Verdict();
+	}
+	const std::string folder = std::string( base ) + "/O'Brien's logs/a b/ramdac";
+	setenv( "RAMDAC_LOG_DIR", folder.c_str(), 1 );
+	struct stat st {};
+	const auto start = std::chrono::steady_clock::now();
+	{
+		RamdacPlugin plugin;
+	}
+	const double us = std::chrono::duration< double, std::micro >( std::chrono::steady_clock::now() - start ).count();
+	const bool touched = stat( ( std::string( base ) + "/O'Brien's logs" ).c_str(), &st ) == 0;
+	Check( us < 2000.0 && !touched, fmt( "the first RamdacPlugin constructed in %.0f us (bound 2000) and %s the log folder", us,
+	                                     touched ? "MADE" : "did not make" ) );
+	if( !diag::logPath().empty() )
+		std::printf( "  (the log was opened earlier in this process: the folder check needs a process of its own)\n" );
+	else
+	{
+		const auto initStart = std::chrono::steady_clock::now();
+		diag::init();//what InitGL calls first
+		const double initUs = std::chrono::duration< double, std::micro >( std::chrono::steady_clock::now() - initStart ).count();
+		std::ifstream log( diag::logPath() );
+		std::string line;
+		std::getline( log, line );
+		const bool written = diag::logPath().rfind( folder, 0 ) == 0 && line.find( "plugin loaded" ) != std::string::npos;
+		Check( written, fmt( "the log opened in %.0f us at \"%s\": %s", initUs, diag::logPath().c_str(),
+		                     written ? "the folder was made and the first line written" : "NOTHING written" ) );
+	}
+	unsetenv( "RAMDAC_LOG_DIR" );
+	std::string remove = std::string( "rm -rf '" ) + base + "'";
+	(void)std::system( remove.c_str() );
+	return Verdict();
+}
+
+//===========================================================================
 // --names (no GL)
 //===========================================================================
 int runNames( const Perturb& )
@@ -1422,10 +1490,12 @@ int runNames( const Perturb& )
 	             "lists are the library's names\n" );
 	RamdacPlugin plugin;
 	std::map< std::string, int > seen, address;
-	int longNames = 0, dupes = 0, clashes = 0;
+	int longNames = 0, dupes = 0, clashes = 0, opacity = 0;
 	for( unsigned int i = 0; i < plugin.GetNumParams(); ++i )
 	{
 		const std::string name = plugin.GetParamName( i ) ? plugin.GetParamName( i ) : "";
+		//An effect's control called Opacity collides with Arena's own.
+		opacity += name == "Opacity";
 		if( name.size() > 16 )
 		{
 			std::printf( "    too long: %s\n", name.c_str() );
@@ -1442,9 +1512,10 @@ int runNames( const Perturb& )
 	}
 	const unsigned int aboutFirst = plugin.GetNumParams() - stoatworks::about::kParamCount;
 	const bool aboutLast          = std::string( plugin.GetParamName( aboutFirst ) ) == "About";
-	Check( longNames == 0 && dupes == 0 && clashes == 0 && aboutLast,
-	       fmt( "SW Ramdac: %u parameters, %d too long, %d duplicated, %d clashing addresses; the About block is last (%s)",
-	            plugin.GetNumParams(), longNames, dupes, clashes, aboutLast ? "yes" : "NO" ) );
+	Check( longNames == 0 && dupes == 0 && clashes == 0 && opacity == 0 && aboutLast,
+	       fmt( "SW Ramdac: %u parameters, %d too long, %d duplicated, %d clashing addresses, %d called Opacity (Arena's own); the "
+	            "About block is last (%s)",
+	            plugin.GetNumParams(), longNames, dupes, clashes, opacity, aboutLast ? "yes" : "NO" ) );
 	int listed = 0;
 	for( unsigned int id : { static_cast< unsigned int >( PT_PALETTE ), static_cast< unsigned int >( PT_SWAP_TO ) } )
 		for( int e = 0; e < static_cast< int >( PaletteId::Count ); ++e )
@@ -2839,6 +2910,330 @@ int runMix( const Perturb& perturb )
 //===========================================================================
 // --state: the GL state the host hands over is the state it gets back.
 //===========================================================================
+//===========================================================================
+// --idle: on a still clip the adaptive palette stops being recomputed once it
+// has settled -- and skipping it changes nothing: a take through a moving
+// clip, a still and a moving clip again is byte for byte the take that
+// recomputed every frame.
+//===========================================================================
+int runIdle( const Perturb& perturb )
+{
+	std::printf( "\n=== idle: once the adaptive palette has settled on a still clip its median cut and k-means are skipped, and the "
+	             "take is byte for byte the one that computed every frame\n" );
+	const Raster raster = kRasters.back();
+	for( Dither dither : { Dither::Bayer4, Dither::DotDiffusion } )
+	{
+		long skipped = 0;
+		auto take = [ & ]( bool noSkip, std::vector< Floats >& out ) {
+			Rig rig;
+			rig.repeat = 1;
+			if( !rig.Init( raster.w, raster.h ) )
+				return false;
+			applyPerturb( rig, perturb );
+			rig.plugin.SetAdaptiveNoSkipForTest( noSkip );
+			baseSetup( rig, PaletteId::Adaptive, dither, 2 );
+			rig.beforeFrame = [ & ]( int f ) {
+				if( f < 40 || f >= 200 )
+					rig.Upload( buildCard( rig.width, rig.height, 0.5 * f ) );
+				else if( f == 40 )
+					rig.Upload( buildCard( rig.width, rig.height, 41.0 ) );
+				if( f == 150 )
+					rig.Set( PT_COLOURS, 8.0f );//a control change on the still: computed again
+			};
+			for( int f = 0; f < 240; ++f )
+			{
+				if( !rig.Render( 1 ) )
+					return false;
+				if( f % 4 == 3 )
+					out.push_back( rig.Output() );
+			}
+			if( !noSkip )
+				skipped = rig.plugin.AdaptiveState().Skipped();
+			return true;
+		};
+		std::vector< Floats > fast, full;
+		if( !take( false, fast ) || !take( true, full ) )
+			return 1;
+		int frames = 0;
+		for( size_t k = 0; k < fast.size(); ++k )
+			frames += fast[ k ] != full[ k ];
+		//At Adapt 0.3 s what is shown takes about 100 frames to arrive, so of
+		//the 160 still frames (Colours changed on the 150th) some 40 are idle.
+		Check( frames == 0 && skipped >= 30,
+		       fmt( "Adaptive 16 then 8, %-13s 240 frames, 160 of them still: %ld updates skipped (bound >= 30); %d of %zu sampled frames "
+		            "differ from computing every frame",
+		            ditherName( dither ), skipped, frames, fast.size() ) );
+	}
+	return Verdict();
+}
+
+//===========================================================================
+// --millis: the host's clock as Resolume sends it -- milliseconds, hours in,
+// each instant drawn three times -- with the unit left for the plugin to vote
+// on against the wall clock, frames paced at 60 a second. The unit must settle
+// on milliseconds, and the frame that leaves the wall clock for the host's must
+// not step the cycle across the two clocks.
+//===========================================================================
+int runMillis( const Perturb& perturb )
+{
+	std::printf( "\n=== millis: a host sending milliseconds 499,217,238 in, each instant drawn three times, paced at 60 a second: the "
+	             "unit settles on milliseconds, and no frame steps the cycle by more than a frame's worth\n" );
+	Rig rig;
+	rig.timeOrigin = 499217238.0;
+	rig.timeUnit   = 1000.0;
+	rig.clockScale = 0.0;//the plugin votes
+	rig.repeat     = 3;
+	if( !rig.Init( 320, 180 ) )
+		return 1;
+	applyPerturb( rig, perturb );
+	baseSetup( rig, PaletteId::Pico8, Dither::Bayer4, 2 );
+	rig.Option( PT_CYCLE, CycleMode::Forward );
+	const double rate = 30.0;
+	rig.Set( PT_CYCLE_RATE, ParamFromCycleRate( rate ) );
+	//Before the vote the cycle runs on the wall clock, so a frame may step it
+	//by the wall time since the last frame (slow on the software renderer);
+	//after it, by the host's 1/60 s. What it must never do is step across the
+	//two clocks: a quarter of a second (the clamp) in a 60 fps frame.
+	double worstExcess = -1e9, worstStep = 0.0, last = rig.plugin.CyclePhase();
+	int settledAt = -1;
+	auto previous = std::chrono::steady_clock::now();
+	for( int f = 0; f < 24; ++f )
+	{
+		const auto start = std::chrono::steady_clock::now();
+		if( !rig.Render( 1 ) )
+			return 1;
+		const double phase  = rig.plugin.CyclePhase();
+		const double period = std::chrono::duration< double >( start - previous ).count();
+		const double allow  = rate * ( 1.25 * period + 1.0 / 60.0 ) + 0.05;
+		worstExcess         = std::max( worstExcess, ( phase - last ) - allow );
+		worstStep           = std::max( worstStep, phase - last );
+		last                = phase;
+		previous            = start;
+		if( settledAt < 0 && rig.plugin.ClockScale() != 0.0 )
+			settledAt = f;
+		std::this_thread::sleep_until( start + std::chrono::microseconds( 16667 ) );
+	}
+	Check( rig.plugin.ClockScale() == 0.001 && settledAt >= 0 && settledAt < 12 && worstExcess <= 0.0,
+	       fmt( "the unit settled on %g s a unit at frame %d (bound 12); the largest step of the cycle in a frame was %.3f steps, %.3f "
+	            "past its frame's time at %g a second (bound 0)",
+	            rig.plugin.ClockScale(), settledAt, worstStep, std::max( worstExcess, 0.0 ), rate ) );
+	return Verdict();
+}
+
+//===========================================================================
+// --repeat: Resolume draws each instant two or more times (preview, output,
+// thumbnails) at the same host time. Drawn once or three times an instant,
+// a take must be the same bytes, and the draws of one instant the same
+// picture: nothing may advance per call.
+//===========================================================================
+int runRepeat( const Perturb& perturb )
+{
+	std::printf( "\n=== repeat: every frame drawn once, or three times at the same host time as Resolume does, gives the same take "
+	             "byte for byte, and the three draws of an instant are the same picture: Adaptive through a moving clip and a cut, "
+	             "cycling Free, Smooth, and on the beat\n" );
+	const Raster raster = kRasters.back();
+	struct Scene
+	{
+		const char* what;
+		std::function< void( Rig& ) > set;
+		bool moving;
+	};
+	const std::vector< Scene > scenes = {
+		{ "Adaptive 16, Bayer 4, a moving clip then a still", []( Rig& r ) { baseSetup( r, PaletteId::Adaptive, Dither::Bayer4, 2 ); }, true },
+		{ "Adaptive 8, Dot Diffusion, Adapt 1 s, a moving clip then a still", []( Rig& r ) {
+			 baseSetup( r, PaletteId::Adaptive, Dither::DotDiffusion, 2 );
+			 r.Set( PT_COLOURS, 8.0f );
+			 r.Set( PT_ADAPT, ParamFromAdapt( 1.0 ) );
+		 }, true },
+		{ "PICO-8, cycling Forward, Smooth, 8.2 a second", []( Rig& r ) {
+			 baseSetup( r, PaletteId::Pico8, Dither::Bayer4, 2 );
+			 r.Option( PT_CYCLE, CycleMode::Forward );
+			 r.Option( PT_CYCLE_BLEND, CycleBlend::Smooth );
+			 r.Set( PT_CYCLE_RATE, 0.37f );
+		 }, false },
+		{ "PICO-8, cycling Ping-Pong on the beat, Step", []( Rig& r ) {
+			 baseSetup( r, PaletteId::Pico8, Dither::Bayer4, 2 );
+			 r.Option( PT_CYCLE, CycleMode::PingPong );
+			 r.Option( PT_CYCLE_SYNC, CycleSync::Beat );
+			 r.Set( PT_CYCLE_RATE, 0.5f );
+		 }, false },
+	};
+	for( const Scene& scene : scenes )
+	{
+		int withinWorst = 0;
+		auto take = [ & ]( int repeat, std::vector< Floats >& out ) {
+			Rig rig;
+			rig.repeat = 1;
+			rig.bpm    = 128.0;
+			if( !rig.Init( raster.w, raster.h ) )
+				return false;
+			applyPerturb( rig, perturb );
+			scene.set( rig );
+			if( scene.moving )
+				rig.beforeFrame = [ & ]( int f ) {
+					if( f < 60 )
+						rig.Upload( buildCard( rig.width, rig.height, 0.5 * f ) );
+					else if( f == 60 )
+						rig.Upload( buildCard( rig.width, rig.height, 41.0 ) );
+				};
+			for( int f = 0; f < 150; ++f )
+			{
+				if( !rig.Render( 1 ) )
+					return false;
+				const Floats first = repeat > 1 ? rig.Output() : Floats {};
+				for( int r = 1; r < repeat; ++r )
+					if( !rig.Redraw() )
+						return false;
+				const Floats last = rig.Output();
+				if( repeat > 1 )
+				{
+					int differ = 0;
+					for( size_t i = 0; i < last.size(); ++i )
+						differ += byteOf( first[ i ] ) != byteOf( last[ i ] );
+					withinWorst = std::max( withinWorst, differ );
+				}
+				if( f % 5 == 4 )
+					out.push_back( last );
+			}
+			return true;
+		};
+		std::vector< Floats > once, thrice;
+		if( !take( 1, once ) || !take( 3, thrice ) )
+			return 1;
+		int frames = 0;
+		size_t values = 0;
+		for( size_t k = 0; k < once.size(); ++k )
+		{
+			size_t d = 0;
+			for( size_t i = 0; i < once[ k ].size(); ++i )
+				d += byteOf( once[ k ][ i ] ) != byteOf( thrice[ k ][ i ] );
+			frames += d > 0;
+			values += d;
+		}
+		Check( frames == 0 && withinWorst == 0,
+		       fmt( "%-62s once vs three times an instant: %d of %zu sampled frames differ (%zu values); the draws of one instant "
+		            "differ in at most %d values",
+		            scene.what, frames, once.size(), values, withinWorst ) );
+	}
+	return Verdict();
+}
+
+/// A program of the host's own, for the state checks to find bound again.
+GLuint hostGLProgram()
+{
+	const char* vs = "#version 410 core\nlayout( location = 0 ) in vec4 p;\nvoid main() { gl_Position = p; }\n";
+	const char* fs = "#version 410 core\nout vec4 c;\nvoid main() { c = vec4( 1.0 ); }\n";
+	GLuint program = glCreateProgram();
+	for( auto [ type, text ] : { std::pair< GLenum, const char* >( GL_VERTEX_SHADER, vs ), std::pair< GLenum, const char* >( GL_FRAGMENT_SHADER, fs ) } )
+	{
+		GLuint shader = glCreateShader( type );
+		glShaderSource( shader, 1, &text, nullptr );
+		glCompileShader( shader );
+		glAttachShader( program, shader );
+		glDeleteShader( shader );
+	}
+	glLinkProgram( program );
+	return program;
+}
+
+/// InitGL and DeInitGL, on a host that has its own vertex array, array
+/// buffer, program, framebuffer and textures bound: building the quad through
+/// ffglex leaves the vertex array and buffer at 0 (wetplate, toner and fax
+/// all leaked exactly that), and an upload leaves a unit's texture at 0.
+void runStateInit()
+{
+	GLuint hostArray = 0, hostBuffer = 0, hostTextures[ 2 ] = {}, hostFBO = 0;
+	glGenVertexArrays( 1, &hostArray );
+	glGenBuffers( 1, &hostBuffer );
+	glGenTextures( 2, hostTextures );
+	glGenFramebuffers( 1, &hostFBO );
+	glBindTexture( GL_TEXTURE_2D, hostTextures[ 0 ] );
+	glTexImage2D( GL_TEXTURE_2D, 0, GL_RGBA8, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr );
+	glBindFramebuffer( GL_FRAMEBUFFER, hostFBO );
+	glFramebufferTexture2D( GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, hostTextures[ 0 ], 0 );
+	const GLuint hostProgram = hostGLProgram();
+	auto dirty = [ & ]() {
+		glBindFramebuffer( GL_FRAMEBUFFER, hostFBO );
+		glViewport( 1, 2, 3, 4 );
+		glBindVertexArray( hostArray );
+		glBindBuffer( GL_ARRAY_BUFFER, hostBuffer );
+		for( int u = 0; u < 2; ++u )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + u ) );
+			glBindTexture( GL_TEXTURE_2D, hostTextures[ u ] );
+		}
+		glActiveTexture( GL_TEXTURE1 );
+		glUseProgram( hostProgram );
+		glEnable( GL_BLEND );
+		glClearColor( 0.2f, 0.3f, 0.4f, 0.5f );
+	};
+	auto compare = [ & ]( std::string& what ) {
+		int wrong = 0;
+		GLint v[ 4 ] = {}, array = 0, buffer = 0, program = 0, unit = 0, fbo = 0, t0 = 0, t1 = 0;
+		GLfloat clear[ 4 ] = {};
+		glGetIntegerv( GL_VIEWPORT, v );
+		glGetIntegerv( GL_VERTEX_ARRAY_BINDING, &array );
+		glGetIntegerv( GL_ARRAY_BUFFER_BINDING, &buffer );
+		glGetIntegerv( GL_CURRENT_PROGRAM, &program );
+		glGetIntegerv( GL_ACTIVE_TEXTURE, &unit );
+		glGetIntegerv( GL_FRAMEBUFFER_BINDING, &fbo );
+		glGetFloatv( GL_COLOR_CLEAR_VALUE, clear );
+		glActiveTexture( GL_TEXTURE0 );
+		glGetIntegerv( GL_TEXTURE_BINDING_2D, &t0 );
+		glActiveTexture( GL_TEXTURE1 );
+		glGetIntegerv( GL_TEXTURE_BINDING_2D, &t1 );
+		auto expect = [ & ]( bool ok, const char* name ) {
+			if( !ok )
+			{
+				++wrong;
+				what += std::string( " " ) + name;
+			}
+		};
+		expect( v[ 0 ] == 1 && v[ 1 ] == 2 && v[ 2 ] == 3 && v[ 3 ] == 4, "viewport" );
+		expect( array == static_cast< GLint >( hostArray ), "vertex-array" );
+		expect( buffer == static_cast< GLint >( hostBuffer ), "array-buffer" );
+		expect( program == static_cast< GLint >( hostProgram ), "program" );
+		expect( unit == GL_TEXTURE1, "active-unit" );
+		expect( fbo == static_cast< GLint >( hostFBO ), "framebuffer" );
+		expect( t0 == static_cast< GLint >( hostTextures[ 0 ] ) && t1 == static_cast< GLint >( hostTextures[ 1 ] ), "texture-unit" );
+		expect( glIsEnabled( GL_BLEND ), "blend" );
+		expect( clear[ 0 ] == 0.2f && clear[ 1 ] == 0.3f && clear[ 2 ] == 0.4f && clear[ 3 ] == 0.5f, "clear-colour" );
+		return wrong;
+	};
+	{
+		RamdacPlugin plugin;
+		FFGLViewportStruct viewport = {};
+		viewport.width = 320;
+		viewport.height = 180;
+		std::string initWhat, deinitWhat;
+		dirty();
+		const bool initOk = plugin.InitGL( &viewport ) == FF_SUCCESS;
+		const int initWrong = compare( initWhat );
+		dirty();
+		plugin.DeInitGL();
+		const int deinitWrong = compare( deinitWhat );
+		Check( initOk && initWrong == 0, fmt( "InitGL on a host with its own vertex array, array buffer, program, framebuffer, viewport, "
+		                                      "blend, clear colour and textures on units 0 and 1: %d wrong:%s",
+		                                      initWrong, initWhat.empty() ? " none" : initWhat.c_str() ) );
+		Check( deinitWrong == 0, fmt( "DeInitGL on the same host: %d wrong:%s", deinitWrong, deinitWhat.empty() ? " none" : deinitWhat.c_str() ) );
+	}
+	glUseProgram( 0 );
+	glDisable( GL_BLEND );
+	glBindVertexArray( 0 );
+	glBindBuffer( GL_ARRAY_BUFFER, 0 );
+	glBindFramebuffer( GL_FRAMEBUFFER, 0 );
+	for( int u = 1; u >= 0; --u )
+	{
+		glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + u ) );
+		glBindTexture( GL_TEXTURE_2D, 0 );
+	}
+	glDeleteProgram( hostProgram );
+	glDeleteFramebuffers( 1, &hostFBO );
+	glDeleteTextures( 2, hostTextures );
+	glDeleteBuffers( 1, &hostBuffer );
+	glDeleteVertexArrays( 1, &hostArray );
+}
+
 int runState( const Perturb& )
 {
 	std::printf( "\n=== state: the GL state the host hands over is the state it gets back, every dither, Adaptive's read-back, a "
@@ -2849,10 +3244,12 @@ int runState( const Perturb& )
 		if( !rig.Init( 320, 180 ) )
 			return 1;
 		baseSetup( rig, PaletteId::Adaptive, dither, 2 );
-		GLuint hostArray = 0, hostBuffer = 0, hostPack = 0;
+		GLuint hostArray = 0, hostBuffer = 0, hostPack = 0, hostTextures[ 3 ] = {};
 		glGenVertexArrays( 1, &hostArray );
 		glGenBuffers( 1, &hostBuffer );
 		glGenBuffers( 1, &hostPack );
+		glGenTextures( 3, hostTextures );
+		const GLuint hostProgram = hostGLProgram();
 		int problems = 0;
 		std::string what;
 		for( int frame = 0; frame < 8; ++frame )
@@ -2874,8 +3271,14 @@ int runState( const Perturb& )
 			glClearColor( 0.2f, 0.3f, 0.4f, 0.5f );
 			glEnable( GL_SCISSOR_TEST );
 			glScissor( 0, 0, rig.width, rig.height );
-			glActiveTexture( GL_TEXTURE0 );
-			glUseProgram( 0 );
+			//The host's own textures on the first three units, its own
+			//program, and unit 2 active.
+			for( int u = 0; u < 3; ++u )
+			{
+				glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + u ) );
+				glBindTexture( GL_TEXTURE_2D, hostTextures[ u ] );
+			}
+			glUseProgram( hostProgram );
 			rig.plugin.SetTime( frame / 60.0 );
 			if( rig.plugin.ProcessOpenGL( &rig.process ) != FF_SUCCESS )
 				return 1;
@@ -2905,8 +3308,8 @@ int runState( const Perturb& )
 			expect( array == static_cast< GLint >( hostArray ), "vertex-array" );
 			expect( buffer == static_cast< GLint >( hostBuffer ), "array-buffer" );
 			expect( pack == static_cast< GLint >( hostPack ) && alignment == 8, "pixel-pack" );
-			expect( program == 0, "program" );
-			expect( unit == GL_TEXTURE0, "active-unit" );
+			expect( program == static_cast< GLint >( hostProgram ), "program" );
+			expect( unit == GL_TEXTURE0 + 2, "active-unit" );
 			expect( fbo == static_cast< GLint >( rig.outputFBO ), "framebuffer" );
 			expect( glIsEnabled( GL_BLEND ) && src == GL_SRC_ALPHA && dst == GL_ONE_MINUS_SRC_ALPHA, "blend" );
 			expect( glIsEnabled( GL_SCISSOR_TEST ), "scissor" );
@@ -2917,10 +3320,19 @@ int runState( const Perturb& )
 				GLint bound = 0;
 				glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + u ) );
 				glGetIntegerv( GL_TEXTURE_BINDING_2D, &bound );
-				expect( bound == 0, "texture-unit" );
+				expect( bound == static_cast< GLint >( u < 3 ? hostTextures[ u ] : 0 ), "texture-unit" );
 			}
 			glActiveTexture( GL_TEXTURE0 );
+			glUseProgram( 0 );
 		}
+		for( int u = 0; u < 3; ++u )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + u ) );
+			glBindTexture( GL_TEXTURE_2D, 0 );
+		}
+		glActiveTexture( GL_TEXTURE0 );
+		glDeleteTextures( 3, hostTextures );
+		glDeleteProgram( hostProgram );
 		glDisable( GL_SCISSOR_TEST );
 		glDisable( GL_BLEND );
 		glBindVertexArray( 0 );
@@ -2932,9 +3344,10 @@ int runState( const Perturb& )
 		glDeleteBuffers( 1, &hostPack );
 		Check( problems == 0, fmt( "%-13s eight frames, resizes on the fourth and seventh, Freeze from the sixth: viewport, vertex array, "
 		                           "array and pixel-pack buffers, program, active unit, framebuffer, blend, scissor, clear colour, colour "
-		                           "mask, eight texture units (%d wrong:%s)",
+		                           "mask, eight texture units (the host's on three) (%d wrong:%s)",
 		                           ditherName( dither ), problems, what.empty() ? " none" : what.c_str() ) );
 	}
+	runStateInit();
 	return Verdict();
 }
 
@@ -3021,6 +3434,7 @@ const std::vector< CheckEntry >& checks()
 		{ "oklab", runOklab, true },
 		{ "bluenoise", runBlueNoise, true },
 		{ "names", runNames, true },
+		{ "construct", runConstruct, true },
 		{ "members", runMembers, false },
 		{ "nearest", runNearest, false },
 		{ "tone", runTone, false },
@@ -3035,6 +3449,9 @@ const std::vector< CheckEntry >& checks()
 		{ "resize", runResize, false },
 		{ "alpha", runAlpha, false },
 		{ "mix", runMix, false },
+		{ "repeat", runRepeat, false },
+		{ "millis", runMillis, false },
+		{ "idle", runIdle, false },
 		{ "state", runState, false },
 	};
 	return list;
@@ -3078,6 +3495,7 @@ int runNegative( bool offlineOnly = false )
 	add( "adaptive", runAdaptive, "the palette's samples the mean of each block, not one of its cells",
 	     []( Perturb& p ) { p.hooks = kHookBlockMean; } );
 	add( "resize", runResize, "a new grid forgets the frozen indices", []( Perturb& p ) { p.resizeClears = true; } );
+	add( "repeat", runRepeat, "every draw counted, as if each were a new instant", []( Perturb& p ) { p.countRepeats = true; } );
 	add( "bluenoise", runBlueNoise, "a white-noise permutation for the mask", []( Perturb& p ) { p.whiteMask = true; } );
 
 	if( offlineOnly )
@@ -3191,6 +3609,7 @@ int main( int argc, char** argv )
 			             "  --set \"Name=V\"    set a parameter by its display name (an option by its name). Repeatable.\n"
 			             "  --at N \"Name=V\"  (with --out) set it at frame N instead\n"
 			             "  --list            every parameter and its default\n"
+			             "  --repeat N        draw every frame N times at the same host time, as Resolume does (default 1)\n"
 			             "  --pipe            raw RGBA frames in on stdin, out on stdout\n"
 			             "  --film N          N frames of the moving card, raw RGBA on stdout\n"
 			             "  --script PATH     cues for --pipe/--film: 'frame Name value'\n"
@@ -3239,6 +3658,9 @@ int main( int argc, char** argv )
 		}
 		else if( argument == "--script" && hasNext )
 			scriptPath = argv[ ++i ];
+		//--repeat N is the option; a bare --repeat is the check.
+		else if( argument == "--repeat" && hasNext && std::strspn( argv[ i + 1 ], "0123456789" ) == std::strlen( argv[ i + 1 ] ) && argv[ i + 1 ][ 0 ] != '\0' )
+			g_repeat = std::max( 1, std::atoi( argv[ ++i ] ) );
 		else if( argument == "--list" )
 			mode = "list";
 		else if( argument == "--size" && hasNext )

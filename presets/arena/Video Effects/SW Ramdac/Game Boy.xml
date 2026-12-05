@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<Preset name="Game Boy" uniqueId="RM01" className="SW Ramdac">
+  <versionInfo name="Resolume Arena" majorVersion="7" minorVersion="29" microVersion="0" revision="33052"/>
+  <RenderPass name="SW Ramdac" type="DryWetEffect" uniqueTypeId="RM01" uniqueId="3295079919445" baseType="DryWetEffect">
+    <Params name="Params">
+    </Params>
+    <RenderPass name="SW Ramdac" type="FFGLEffect" uniqueTypeId="RM01" uniqueId="7413050078961" baseType="Effect" dwType="Effect">
+      <Params name="Params">
+        <ParamChoice name="Palette" T="FLOAT" default="10" value="9" storeChoices="0"/>
+        <ParamRange name="Colours" T="DOUBLE" default="16" value="16">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Adapt" T="DOUBLE" default="0.273861289024353" value="0.273861289024353">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="Order" T="FLOAT" default="0" value="0" storeChoices="0"/>
+        <ParamChoice name="DAC" T="FLOAT" default="0" value="0" storeChoices="0"/>
+        <ParamChoice name="Dither" T="FLOAT" default="2" value="1" storeChoices="0"/>
+        <ParamRange name="Dither Amount" T="DOUBLE" default="1" value="0.8">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Pixel Size" T="DOUBLE" default="2" value="4">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="Cycle" T="FLOAT" default="0" value="0" storeChoices="0"/>
+        <ParamRange name="Cycle Rate" T="DOUBLE" default="0.3651483654975891" value="0.3651483654975891">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="Cycle Sync" T="FLOAT" default="0" value="0" storeChoices="0"/>
+        <ParamRange name="Cycle Start" T="DOUBLE" default="0" value="0">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Cycle Length" T="DOUBLE" default="16" value="16">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="Cycle Blend" T="FLOAT" default="0" value="0" storeChoices="0"/>
+      </Params>
+      <FFGLPlugin name="FFGLPlugin" uniqueId="RM01"/>
+    </RenderPass>
+  </RenderPass>
+</Preset>
